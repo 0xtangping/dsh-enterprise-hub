@@ -24,15 +24,19 @@
 
 **`dsh-enterprise-hub`** 直接在 DSH 内部补齐企业多租户与治理层——无需额外数据库或重型中间件，全部策略通过 YAML 单一事实源管理，装上即可从“个人工具”平滑升级为**可管、可控、全员认知一致的企业 AI 中台**。
 
-## 🎯 核心亮点：技能包管控需求全生命周期，实现企业 AI 认知对齐
+## 🎯 核心亮点：技能包 + 工作流双轮驱动，实现企业 AI 认知对齐
 
-企业落地 AI 最大的难点往往不是模型能力，而是**认知割裂**——产品、研发、测试、运营、运维各用各的提示词，本地 IDE 与团队知识库口径打架，导致需求漏边界、代码改完和现行逻辑冲突。
+企业落地 AI 最大的难点往往不是模型能力，而是**认知割裂**——产品、研发、测试、运营、运维各用各的提示词，Web 端与本地 IDE Agent 各自为战，导致需求漏边界、代码改动与现行逻辑冲突。
 
-`dsh-enterprise-hub` 通过**技能包 + 部门策略 + 双向分发**把分散的个人用法收口为统一的组织能力：
+`dsh-enterprise-hub` 通过**云端技能包 + 本地工作流分发 + 部门策略**把分散的个人用法收口为统一的组织能力：
 
-- **覆盖需求全生命周期的技能包编排（`skillPacks`）**：在 `access-policy.yaml` 中集中定义各阶段标准技能包（如**业务调研 → 需求预审 → 开发工作流 → 上线核验 → 故障排查 → 数据分析**），每个技能包统一绑定专属指令约束、底层 Skills 集合、凭据门禁、白名单门禁及共享库同步策略，前端入口与后端校验自动一致。
-- **同源底座、分角色语境对齐**：全局安全红线 Prompt + 按部门差异化提示词（例如研发看底层实现与调用链，业务岗位自动切换为通俗业务语言），让不同岗位围绕同一份事实底座高效协作。
-- **云端工作台 ↔ 本地 Agent 双向对齐**：通过 `/.well-known/skills` 将团队标准技能与工作流（`workflows`）分发给全员本机 Agent（Codex / Claude Code / DSH），同时提供个人 API Token 与 `POST /api/v1/chat`，让本地 Agent 在写需求文档或改代码时，随时按当前员工的真实部门权限向中台核实系统口径，打通端到端闭环。
+- **云端工作台 · 需求全生命周期技能包（`skillPacks`）**：在 `access-policy.yaml` 中集中编排各阶段标准技能包（如**业务调研 → 需求预审 → 上线预审 → 故障分析 → 数据分析 → 智能问数**），每个技能包统一绑定专属指令约束、底层 Skills 集合、凭据门禁、白名单门禁及共享库同步策略，前端入口与后端校验自动一致。
+- **本地 Agent · 工作流管理与技能分发（`workflows` + `/.well-known/skills`）**：管理员在 `extensions.yaml` 中声明团队标准研发/评审/交付工作流，员工在 **「个人设置 → 工作流管理」** 填入个人路径即可一键复制配置提示词给本机 Agent（Codex / Claude Code / DSH）；配合 **「令牌管理」** 签发的个人 API Token 与 `POST /api/v1/chat`，本地 Agent 干活时自动以当前员工的真实部门权限反查中台口径，打通云端与本机闭环。
+- **同源底座 · 分角色语境对齐**：全局安全红线 Prompt + 按部门差异化提示词（研发看底层实现与调用链，业务岗位自动切换为通俗业务语言），让不同岗位围绕同一份事实底座高效协作。
+
+<p align="center">
+  <img src="assets/demo-settings.png" alt="DSH Enterprise Hub — 个人设置与工作流管理（账号管理 / 令牌管理 / 工作流管理 / 白名单管理）" width="100%">
+</p>
 
 ## ✨ 全功能特性
 
@@ -203,7 +207,52 @@ flowchart LR
 
 完整字段参考：[cordis.patch.example.yml](./cordis.patch.example.yml) · [config/access-policy.example.yaml](./config/access-policy.example.yaml)。
 
+## 🗺 路线图（Roadmap）
+
+当前 `v0.2` 已完成企业多租户底座、需求全生命周期技能包、工作流分发与安全沙箱闭环；后续重点演进方向：
+
+- [ ] **技能包与工作流支持企业共创**：支持平台 / 部门 / 个人三级沉淀、审核上架与策略热更新
+- [ ] **带 ACL 权限的代码与非代码知识库**：统一接入代码仓库与企业文档 / Wiki / SOP，按组织架构继承可见权限
+- [ ] **企业三层记忆层**：个人长期记忆 / 部门共享记忆 / 企业制度与历史经验记忆按权限分层沉淀与召回
+- [ ] **更多企业身份源适配**：支持企业微信 / 钉钉 / 通用 OIDC（SSO）登录与组织同步
+- [ ] **MCP 工具级三态治理 & HITL 人工审批**：升级为「允许 / 审批确认 / 禁用」，让高风险写操作经人工确认后闭环执行
+
 ## 🩹 常见问题
+
+<details>
+<summary>技能包（skillPacks）和工作流（workflows）是插件自带的吗？需要自己补充吗？</summary>
+
+**需要按自家团队业务自行补充。** 本插件提供的是多租户管控引擎、前端入口渲染、权限门禁与分发框架，不包含特定公司的业务技能或提示词。管理员只需参考 [config/example](./config/example) 与 [config/access-policy.example.yaml](./config/access-policy.example.yaml)，在 `access-policy.yaml` 配置 `skillPacks`（绑定自家 Skills 目录与阶段约束）、在 `extensions.yaml` 配置 `workflows`（定义本地 Agent 工作流引导模板），保存重启后前端入口与后端校验会自动一致生效。
+
+</details>
+
+<details>
+<summary>不同部门的员工看到的模型、技能包和回复风格怎么隔离？</summary>
+
+全部通过 `access-policy.yaml` 单一事实源控制：支持配置一级部门准入白名单（Fail-Close，未命中直接拒绝登录）、按部门指定可用模型列表与专属角色提示词，并可在技能包维度叠加个人凭据门禁与白名单门禁。
+
+</details>
+
+<details>
+<summary>本地 IDE / CLI Agent（Codex / Claude Code / DSH）如何接入企业中台？</summary>
+
+三步打通：1）管理员在 `extensions.yaml` 启用 `tokenOnboarding`、`wellKnownSkills` 与 `workflows`；2）员工在 **「个人设置 → 令牌管理」** 生成个人 API Token，并在 **「工作流管理」** 一键复制配置提示词到本机 Agent；3）本地 Agent 通过 `/.well-known/skills` 同步团队标准技能，通过 `POST /api/v1/chat` 以员工自身部门权限向中台提问。
+
+</details>
+
+<details>
+<summary>租户 Docker 沙箱里需要安装公司内部 CLI 或 Python 工具怎么办？</summary>
+
+建议采用二层镜像扩展（`FROM dsh-tenant-base:latest`），把内部 wheel / CLI 装入自定义镜像并在配置中指定镜像名，无需修改插件源码，后续升级插件零冲突。
+
+</details>
+
+<details>
+<summary>为什么 <code>dsh plugin add</code> 装不到刚发布的 npm 最新版本？</summary>
+
+DSH 内置的 pnpm 默认会跳过发布不足 24 小时的最新包版本；如需立刻安装刚发布的版本，请在命令中显式指定版本号，例如：`dsh plugin --profile web add dsh-enterprise-hub@0.2.0`。
+
+</details>
 
 <details>
 <summary>本机开发不想配飞书应用，如何快速调试？</summary>
@@ -225,6 +274,15 @@ flowchart LR
 这是内置的安全保护机制：当本地插件缺少构建产物（`lib/index.js`）、`node_modules` 链接缺失，或 `dsh web --dump-config` 校验发现配置异常时，系统会主动阻止退出进程，防止重启失败或退回原生登录页。按弹窗红字提示修复后再次点击即可。
 
 </details>
+
+## 💬 交流与反馈
+
+- **功能建议 / 问题反馈**：欢迎直接提交 [GitHub Issues](https://github.com/0xtangping/dsh-enterprise-hub/issues)。
+- **企业 AI 落地交流**：如果你也在推进企业级 AI 中台、多租户架构或团队工作流落地，欢迎扫码加微信交流（添加时请备注「DSH企业落地」）：
+
+<p align="center">
+  <img src="assets/contact-qr.png" alt="微信交流二维码" width="180">
+</p>
 
 ## 🛠 开发与测试
 

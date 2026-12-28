@@ -24,15 +24,19 @@ Out-of-the-box DSH is designed for individual developers: no organization sign-i
 
 **`dsh-enterprise-hub`** adds a complete multi-tenant and governance layer directly inside DSH — with zero external database or heavyweight infrastructure required, driven by YAML as a single source of truth.
 
-## 🎯 Core Highlight: Requirement-Lifecycle Skill Packs & Enterprise AI Alignment
+## 🎯 Core Highlight: Skill Packs + Workflows for Enterprise AI Alignment
 
 The hardest part of enterprise AI adoption is **cognitive fragmentation** — product, engineering, QA, and operations each run inconsistent prompts, while local IDE agents drift away from shared organizational rules and codebases.
 
 `dsh-enterprise-hub` unifies scattered individual habits into governed organizational workflows:
 
-- **End-to-End Requirement Lifecycle Skill Packs (`skillPacks`)**: Define standardized stage packs in `access-policy.yaml` (e.g., **Business Research → PRD Pre-Review → Dev Workflow → Release Check → Incident Analysis → Data Analytics**). Each pack binds curated instructions, underlying Skills, credential gates, whitelist checks, and shared-repo sync rules — automatically synchronized between frontend UI and backend enforcement.
-- **Role-Aware Context Alignment**: Combine global security guardrails with department-level prompts (e.g., technical implementation details for engineering vs. plain business language for non-technical teams) on top of the same source of truth.
-- **Web Hub ↔ Local Agent Alignment**: Distribute standard team skills and workflow guides (`workflows`) to developers' local agents (Codex / Claude Code / DSH) via `/.well-known/skills`, while personal API Tokens and `POST /api/v1/chat` let local agents query the hub under the user's real department permissions — closing the loop from requirements to production operations.
+- **Web Hub · Requirement-Lifecycle Skill Packs (`skillPacks`)**: Define standardized stage packs in `access-policy.yaml` (e.g., **Business Research → PRD Pre-Review → Release Check → Incident Analysis → Data Analytics → Smart BI**). Each pack binds curated instructions, underlying Skills, credential gates, whitelist checks, and shared-repo sync rules — automatically synchronized between frontend UI and backend enforcement.
+- **Local Agents · Workflow Onboarding & Skill Distribution (`workflows` + `/.well-known/skills`)**: Admins declare standardized team engineering/review/delivery workflows in `extensions.yaml`. Users open **Personal Settings → Workflows**, enter their local paths, and copy a ready-to-run setup prompt for local agents (Codex / Claude Code / DSH). Combined with personal API Tokens (**Tokens** tab) and `POST /api/v1/chat`, local agents query the hub under the employee's real department permissions.
+- **Role-Aware Context Alignment**: Combine global security guardrails with department-level prompts (technical implementation details for engineering vs. plain business language for non-technical teams) on top of the same source of truth.
+
+<p align="center">
+  <img src="assets/demo-settings.png" alt="DSH Enterprise Hub — Personal Settings & Workflows Management (Account / Tokens / Workflows / Whitelist)" width="100%">
+</p>
 
 ## ✨ Features
 
@@ -201,7 +205,52 @@ flowchart LR
 
 Full examples: [cordis.patch.example.yml](./cordis.patch.example.yml) · [config/access-policy.example.yaml](./config/access-policy.example.yaml).
 
+## 🗺 Roadmap
+
+`v0.2` ships the core multi-tenant platform, requirement-lifecycle Skill Packs, Workflow distribution, and Docker sandboxes. Upcoming priorities:
+
+- [ ] **Enterprise Co-Creation for Skill Packs & Workflows**: Platform / department / personal scopes with review publishing and hot config reload
+- [ ] **ACL-Aware Code & Non-Code Knowledge Base**: Unified indexing for code repos, docs, wikis, and SOPs inheriting organization permissions
+- [ ] **Three-Tier Enterprise Memory Layer**: Scoped personal, department, and organization memory with permission-aware recall
+- [ ] **More Enterprise Identity Providers**: WeCom, DingTalk, and generic OIDC / SSO adapters
+- [ ] **Three-State MCP Governance & HITL Approval**: Upgrade `gatedMcp` to Allow / Human-Approval / Deny for safe write-operation loops
+
 ## 🩹 FAQ
+
+<details>
+<summary>Are Skill Packs and Workflows bundled, or do we configure our own?</summary>
+
+**You configure your own.** This plugin provides the multi-tenant governance engine, UI integration, policy gates, and distribution framework — not company-specific business skills. Follow [config/example](./config/example) and [config/access-policy.example.yaml](./config/access-policy.example.yaml) to define your team's `skillPacks` in `access-policy.yaml` and `workflows` in `extensions.yaml`; frontend entry points and backend checks stay automatically in sync.
+
+</details>
+
+<details>
+<summary>How are models, Skill Packs, and prompts isolated across departments?</summary>
+
+Everything is governed by `access-policy.yaml` as a single source of truth: Fail-Close top-level department allowlists, per-department model catalogs and role prompts, plus pack-level credential and whitelist gates.
+
+</details>
+
+<details>
+<summary>How do local IDE / CLI agents (Codex / Claude Code / DSH) connect to the hub?</summary>
+
+Enable `tokenOnboarding`, `wellKnownSkills`, and `workflows` in `extensions.yaml`. Employees generate a personal API Token under **Personal Settings → Tokens**, copy their onboarding prompt under **Workflows**, sync team skills via `/.well-known/skills`, and query `POST /api/v1/chat` with their own department permissions.
+
+</details>
+
+<details>
+<summary>How do we install internal CLIs or Python packages inside tenant Docker sandboxes?</summary>
+
+Extend the base image with a second-layer Dockerfile (`FROM dsh-tenant-base:latest`) and reference your custom image in config — no need to fork or modify plugin source code.
+
+</details>
+
+<details>
+<summary>Why doesn't <code>dsh plugin add</code> install a newly published npm version right away?</summary>
+
+pnpm inside DSH skips package versions published within the last 24 hours by default. Pin the exact version when testing a fresh release, e.g., `dsh plugin --profile web add dsh-enterprise-hub@0.2.0`.
+
+</details>
 
 <details>
 <summary>How can I test locally without configuring a Feishu/Lark app?</summary>
@@ -223,6 +272,15 @@ Add `branding.yaml` and `logo.svg` in your `configDir` with `appName`, `logoFile
 The built-in preflight check refuses to exit the running process if a linked plugin is missing its build output (`lib/index.js`) or `dsh web --dump-config` detects a broken configuration, protecting you from being locked out on the native token screen.
 
 </details>
+
+## 💬 Community & Contact
+
+- **Issues & Feature Requests**: Open an issue on [GitHub Issues](https://github.com/0xtangping/dsh-enterprise-hub/issues).
+- **Enterprise AI Adoption Discussion**: Scan the WeChat QR code below to connect on enterprise multi-tenant AI architecture and deployment practices (please note `DSH Enterprise` when adding):
+
+<p align="center">
+  <img src="assets/contact-qr.png" alt="WeChat QR Code" width="180">
+</p>
 
 ## 🛠 Development & Tests
 
