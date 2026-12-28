@@ -12,7 +12,7 @@
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22.0.0-339933">
 </p>
 
-> Turn single-user **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/dsh)** into a self-hosted multi-tenant enterprise AI workspace: one MIT plugin for **Lark/Feishu OAuth, organization RBAC, full-lifecycle Skill Packs, per-user Docker sandboxes, encrypted credential isolation, and local Agent connectivity** — aligning AI understanding across your entire company.
+> Turn single-user **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/dsh)** into a self-hosted multi-tenant enterprise AI workspace: one MIT plugin for **Lark/Feishu OAuth, organization RBAC, requirement-lifecycle Skill Packs, per-user Docker sandboxes, encrypted credential isolation, and local Agent connectivity** — aligning AI understanding across your entire company.
 
 <!-- Screenshot slot: place a sanitized UI screenshot in assets/demo.png and uncomment below
 <p align="center">
@@ -26,13 +26,13 @@ Out-of-the-box DSH is designed for individual developers: no organization sign-i
 
 **`dsh-enterprise-hub`** adds a complete multi-tenant and governance layer directly inside DSH — with zero external database or heavyweight infrastructure required, driven by YAML as a single source of truth.
 
-## 🎯 Core Highlight: Full-Lifecycle Skill Packs & Enterprise AI Alignment
+## 🎯 Core Highlight: Requirement-Lifecycle Skill Packs & Enterprise AI Alignment
 
 The hardest part of enterprise AI adoption is **cognitive fragmentation** — product, engineering, QA, and operations each run inconsistent prompts, while local IDE agents drift away from shared organizational rules and codebases.
 
 `dsh-enterprise-hub` unifies scattered individual habits into governed organizational workflows:
 
-- **Lifecycle-Wide Skill Packs (`skillPacks`)**: Define standardized stage packs in `access-policy.yaml` (e.g., **Business Research → PRD Pre-Review → Dev Workflow → Release Check → Incident Analysis → Data Analytics**). Each pack binds curated instructions, underlying Skills, credential gates, whitelist checks, and shared-repo sync rules — automatically synchronized between frontend UI and backend enforcement.
+- **End-to-End Requirement Lifecycle Skill Packs (`skillPacks`)**: Define standardized stage packs in `access-policy.yaml` (e.g., **Business Research → PRD Pre-Review → Dev Workflow → Release Check → Incident Analysis → Data Analytics**). Each pack binds curated instructions, underlying Skills, credential gates, whitelist checks, and shared-repo sync rules — automatically synchronized between frontend UI and backend enforcement.
 - **Role-Aware Context Alignment**: Combine global security guardrails with department-level prompts (e.g., technical implementation details for engineering vs. plain business language for non-technical teams) on top of the same source of truth.
 - **Web Hub ↔ Local Agent Alignment**: Distribute standard team skills and workflow guides (`workflows`) to developers' local agents (Codex / Claude Code / DSH) via `/.well-known/skills`, while personal API Tokens and `POST /api/v1/chat` let local agents query the hub under the user's real department permissions — closing the loop from requirements to production operations.
 
@@ -127,7 +127,7 @@ Copy [config/example](./config/example) to a dedicated directory (e.g. `~/.dsh/e
 ├── base.yaml            # OAuth, workspaces, admins, primary credential, Docker sandbox
 ├── branding.yaml        # Brand name, logo (supports logoFile: ./logo.svg), help modal
 ├── logo.svg             # Custom SVG mark
-├── access-policy.yaml   # Department allowlist, guardrails, models, lifecycle skill packs
+├── access-policy.yaml   # Department allowlist, guardrails, models, requirement-lifecycle skill packs
 ├── prompts/             # Optional markdown prompts
 ├── credentials.yaml     # Extra per-user credentials
 ├── templates/           # Optional credential config templates

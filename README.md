@@ -12,7 +12,7 @@
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22.0.0-339933">
 </p>
 
-> 把单人版 **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/dsh)** 变成全团队、全公司共用的多租户 AI 工作台：一个 MIT 插件，补齐**飞书/Lark 登录、组织 RBAC、全生命周期技能包管控、每用户 Docker 沙箱、个人凭据隔离与本地 Agent 互联**，实现企业级 AI 认知对齐。
+> 把单人版 **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/dsh)** 变成全团队、全公司共用的多租户 AI 工作台：一个 MIT 插件，补齐**飞书/Lark 登录、组织 RBAC、需求全生命周期技能包管控、每用户 Docker 沙箱、个人凭据隔离与本地 Agent 互联**，实现企业级 AI 认知对齐。
 
 <!-- 截图位：将脱敏后的登录页或主工作台截图放入 assets/demo.png 后取消注释
 <p align="center">
@@ -26,7 +26,7 @@
 
 **`dsh-enterprise-hub`** 直接在 DSH 内部补齐企业多租户与治理层——无需额外数据库或重型中间件，全部策略通过 YAML 单一事实源管理，装上即可从“个人工具”平滑升级为**可管、可控、全员认知一致的企业 AI 中台**。
 
-## 🎯 核心亮点：技能包管控全生命周期，实现企业 AI 认知对齐
+## 🎯 核心亮点：技能包管控需求全生命周期，实现企业 AI 认知对齐
 
 企业落地 AI 最大的难点往往不是模型能力，而是**认知割裂**——产品、研发、测试、运营、运维各用各的提示词，本地 IDE 与团队知识库口径打架，导致需求漏边界、代码改完和现行逻辑冲突。
 
@@ -129,7 +129,7 @@ RUN apk add --no-cache py3-pip && \
 ├── base.yaml            # OAuth、工作区、管理员、主凭据、Docker 沙箱
 ├── branding.yaml        # 品牌名称、Logo（支持 logoFile: ./logo.svg）与帮助弹窗
 ├── logo.svg             # 自定义 SVG 图标
-├── access-policy.yaml   # 部门准入、全局红线、可用模型与全生命周期技能包
+├── access-policy.yaml   # 部门准入、全局红线、可用模型与需求全生命周期技能包
 ├── prompts/             # 可选：安全红线与分角色提示词 .md
 ├── credentials.yaml     # 扩展个人凭据 extraCredentials
 ├── templates/           # 可选：扩展凭据配置模板文件
