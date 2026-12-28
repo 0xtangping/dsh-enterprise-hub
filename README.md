@@ -14,11 +14,9 @@
 
 > 把单人版 **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/dsh)** 变成全团队、全公司共用的多租户 AI 工作台：一个 MIT 插件，补齐**飞书/Lark 登录、组织 RBAC、需求全生命周期技能包管控、每用户 Docker 沙箱、个人凭据隔离与本地 Agent 互联**，实现企业级 AI 认知对齐。
 
-<!-- 截图位：将脱敏后的登录页或主工作台截图放入 assets/demo.png 后取消注释
 <p align="center">
-  <img src="assets/demo.png" alt="DSH Enterprise Hub" width="100%">
+  <img src="assets/demo.png" alt="DSH Enterprise Hub — 企业多租户工作台与需求全生命周期技能包" width="100%">
 </p>
--->
 
 ## 这是什么
 

@@ -14,11 +14,9 @@
 
 > Turn single-user **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/dsh)** into a self-hosted multi-tenant enterprise AI workspace: one MIT plugin for **Lark/Feishu OAuth, organization RBAC, requirement-lifecycle Skill Packs, per-user Docker sandboxes, encrypted credential isolation, and local Agent connectivity** — aligning AI understanding across your entire company.
 
-<!-- Screenshot slot: place a sanitized UI screenshot in assets/demo.png and uncomment below
 <p align="center">
-  <img src="assets/demo.png" alt="DSH Enterprise Hub" width="100%">
+  <img src="assets/demo.png" alt="DSH Enterprise Hub — Multi-Tenant Enterprise Workspace & Requirement-Lifecycle Skill Packs" width="100%">
 </p>
--->
 
 ## What It Is
 
