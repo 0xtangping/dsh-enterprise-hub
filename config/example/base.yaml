@@ -1,0 +1,45 @@
+# 基础运行配置：OAuth、工作区路径、管理员、主模型凭据与 Docker 沙箱
+oauth:
+  platform: lark # 飞书国内版填 feishu，Lark 国际版填 lark
+  allowMockAuth: false
+
+sharedWorkspacePath: ~/dsh-shared-workspace
+independentWorkspaceRoot: ~/dsh-tenant-workspaces
+administratorWorkspacePaths:
+  - ~/.dsh
+administratorUsers:
+  - "<tenantKey>:<openId>"
+uploadQuotaBytes: 104857600
+
+# 反向代理/公网域名（未填写时支持根据 X-Forwarded-Host 动态嗅探）
+# publicBaseUrl: https://ai.example.com
+
+primaryCredential:
+  enabled: true
+  required: true
+  ref: LLM_API_KEY
+  label: 个人 API Key
+  hint: 请填写你的个人 API Key（仅归属当前账号加密保存，不与他人共享）。
+
+tenantDockerRuntime:
+  enabled: true
+  image: dsh-tenant-base:latest
+  containerPrefix: dsh-lark-user
+  memoryBytes: 1073741824
+  nanoCpus: 1000000000
+  pidsLimit: 256
+  # extraEnv:
+  #   SHARED_CODE_ROOT: "{{sharedRoot}}"
+  # passthroughHostEnv:
+  #   - LLM_API_KEY
+  # extraSkillHelperFiles:
+  #   - relativeFromSkill: ../../scripts/common.py
+  #     addToPythonPath: true
+  larkCliProxy:
+    enabled: true
+    routePath: /api/internal/lark-cli/v1/docs/fetch
+    timeoutMs: 60000
+    maxOutputBytes: 5242880
+    allowedDocHosts:
+      - feishu.cn
+      - larksuite.com

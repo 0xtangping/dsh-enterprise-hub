@@ -1,0 +1,155 @@
+# Complete configuration reference for DSH Enterprise Hub (dsh-enterprise-hub).
+# Copy the `enterprise-hub` entry into your ~/.dsh/profiles/web/cordis.patch.yml
+# and customize only the sections you need.
+- id: authentication-token
+  disabled: true
+- insert:
+    - id: enterprise-hub
+      name: dsh-enterprise-hub
+      config:
+        # Public base URL when running behind a reverse proxy (optional)
+        # publicBaseUrl: https://ai.example.com
+
+        # 1. Brand & UI copy customization
+        branding:
+          appName: "My Team AI"
+          # logoSvg: '<svg viewBox="0 0 24 24">...</svg>'
+          supportContact: "管理员"
+          emailPlaceholder: "alice@example.com"
+          help:
+            enabled: true
+            subtitle: "团队多租户 AI 工作台快速上手指南。"
+            footer: "如需开通更多权限，请联系管理员。"
+
+        # 2. OAuth platform: 'lark' (international) or 'feishu' (China mainland)
+        oauth:
+          platform: feishu
+          # Optional overrides for private/on-prem deployments:
+          # apiBaseUrl: https://open.feishu.cn
+          # accountsBaseUrl: https://accounts.feishu.cn
+          allowMockAuth: false
+          # Optional local loopback mock users (only active when allowMockAuth: true):
+          # mockUsers:
+          #   admin:
+          #     openId: ou_dev_admin
+          #     tenantKey: tenant_dev
+          #     name: Dev Admin
+          #     email: admin@example.com
+          #     department: Engineering
+
+        # 3. Workspaces & Administrators
+        sharedWorkspacePath: ~/dsh-shared-workspace
+        independentWorkspaceRoot: ~/dsh-tenant-workspaces
+        uploadQuotaBytes: 104857600
+        administratorUsers:
+          - "<tenantKey>:<openId>"
+        administratorWorkspacePaths:
+          - ~/.dsh
+          - ~/projects
+
+        # 4. Access policy YAML (departments, prompts, models, skill packs)
+        accessPolicyPath: ~/.dsh/enterprise-hub-access-policy.yaml
+
+        # 5. Primary per-user LLM API Key & login gate
+        primaryCredential:
+          enabled: true
+          required: true
+          ref: LLM_API_KEY
+          label: "个人 API Key"
+          hint: "请粘贴团队分配的个人 API Key（仅归属当前账号加密保存）。"
+          placeholder: "粘贴 API Key（sk- 开头）"
+          gateTitle: "绑定个人 API Key"
+          gateSubtitle: "请填写你的个人专属 Key，绑定后即可进入"
+
+        # 6. Optional provider directory sorting & dynamic /v1/models catalog
+        providerDirectory:
+          pinnedProviders: []
+          hiddenProviders: []
+          # dynamicCatalog:
+          #   provider: my-gateway
+          #   modelsUrl: https://llm-gateway.example.com/v1/models
+          #   preferredOrder: ["deepseek*flash*", "deepseek*pro*", "deepseek*"]
+          #   recommendedPatterns: ["deepseek*flash*"]
+
+        # 7. Optional billing quota widget (compatible with NewAPI / OneAPI)
+        billingQuota:
+          enabled: false
+          # subscriptionUrl: https://llm-gateway.example.com/v1/dashboard/billing/subscription
+          # usageUrl: https://llm-gateway.example.com/v1/dashboard/billing/usage
+
+        # 8. Optional extra per-user encrypted credentials (injected into tenant subprocesses)
+        extraCredentials: []
+          # - id: analytics
+          #   ref: ANALYTICS_API_KEY
+          #   label: "数据分析平台 Key"
+          #   hint: "选填，仅在使用数据分析技能包时需要。"
+          #   configFile:
+          #     relativePath: .analytics/config.toml
+          #     content: |
+          #       base_url = "https://analytics.example.com"
+          #   verify:
+          #     url: https://analytics.example.com/api/me
+          #     authHeader: api-key
+          #     authPrefix: ""
+
+        # 9. Optional whitelist-gated Streamable HTTP MCP server
+        gatedMcp:
+          enabled: false
+          # feature: smart-data
+          # serverName: bi-mcp
+          # url: http://127.0.0.1:8000/mcp
+          # label: "智能问数白名单"
+          # hint: "仅管理员与白名单用户可调用该 MCP 工具。"
+
+        # 10. Optional local workflow installer cards in Personal Settings
+        workflows: []
+          # - id: team-workflow
+          #   name: "团队开发工作流"
+          #   summary: "一键安装团队标准开发 Skills。"
+          #   skills: ["team-dev-workflow"]
+          #   defaultCodeDir: ~/code
+          #   defaultWorktreeDir: ~/code/worktrees
+
+        # 11. Optional API token onboarding guidance & example prompts
+        tokenOnboarding:
+          enabled: true
+          # skillName: team-ai-agent
+          # usageScenes:
+          #   - id: scene-1
+          #     tag: "规则核实"
+          #     prompt: "帮我查询当前订单结算规则"
+
+        # 12. Optional /.well-known/skills static distribution
+        wellKnownSkills:
+          enabled: false
+          # skillsDir: ~/.agents/skills
+          # skillNames: ["team-ai-agent"]
+
+        # 13. Optional host-side read-only Git repo sync before skill pack runs
+        gitSync:
+          enabled: false
+          # domainDirs: ["backend", "frontend"]
+          # fallbackBranches: ["main", "master", "release"]
+
+        # 14. Per-tenant Docker sandbox runtime
+        tenantDockerRuntime:
+          enabled: true
+          image: dsh-tenant-base:latest
+          containerPrefix: dsh-lark-user
+          memoryBytes: 1073741824
+          nanoCpus: 1000000000
+          pidsLimit: 256
+          # extraEnv:
+          #   SHARED_CODE_ROOT: "{{sharedRoot}}"
+          # passthroughHostEnv: []
+          # extraSkillHelperFiles:
+          #   - relativeFromSkill: "../../scripts/common.py"
+          #     addToPythonPath: true
+          larkCliProxy:
+            enabled: true
+            routePath: /api/internal/lark-cli/v1/docs/fetch
+            timeoutMs: 60000
+            maxOutputBytes: 5242880
+            allowedDocHosts:
+              - feishu.cn
+              - larksuite.com

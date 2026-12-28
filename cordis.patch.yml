@@ -1,0 +1,6 @@
+- id: authentication-token
+  disabled: true
+- insert:
+    - id: enterprise-hub
+      name: dsh-enterprise-hub
+      config: {}

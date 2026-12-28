@@ -1,0 +1,29 @@
+# 可选生态扩展（不需要时可删除本文件，全部默认关闭）
+gatedMcp:
+  enabled: false
+  feature: smart-data
+  serverName: bi-mcp
+  url: http://127.0.0.1:8000/mcp
+  label: 智能问数 (BI MCP)
+  hint: 仅白名单用户及管理员可使用。
+
+wellKnownSkills:
+  enabled: false
+  skillsDir: ~/.agents/skills
+  skillNames: []
+
+workflows: []
+
+tokenOnboarding:
+  enabled: true
+  # skillName: my-team-agent
+
+gitSync:
+  enabled: false
+  domainDirs:
+    - backend
+    - frontend
+  fallbackBranches:
+    - main
+    - master
+    - release

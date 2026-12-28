@@ -1,0 +1,20 @@
+# 模型目录治理与 API 剩余额度查询（不需要时可删除本文件）
+providerDirectory:
+  pinnedProviders:
+    - gateway
+  hiddenProviders: []
+  dynamicCatalog:
+    provider: gateway
+    modelsUrl: https://llm-gateway.example.com/v1/models
+    ttlMs: 86400000
+    preferredOrder:
+      - deepseek*flash*
+      - deepseek*
+    recommendedPatterns:
+      - deepseek*flash*
+
+billingQuota:
+  enabled: false
+  credentialRef: LLM_API_KEY
+  subscriptionUrl: https://llm-gateway.example.com/v1/dashboard/billing/subscription
+  usageUrl: https://llm-gateway.example.com/v1/dashboard/billing/usage

@@ -1,0 +1,97 @@
+{
+  "name": "dsh-enterprise-hub",
+  "version": "0.2.0",
+  "description": "DSH Enterprise Hub — Self-hosted multi-tenant enterprise AI platform plugin for DeepSeek Harness (DSH): Lark/Feishu OAuth, org RBAC, Docker sandboxes, per-user encrypted credentials, gated MCP & HTTP Chat API · 企业级多租户 AI 中台插件",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "enterprise",
+    "enterprise-hub",
+    "multi-tenant",
+    "tenant",
+    "team",
+    "workspace",
+    "rbac",
+    "docker-sandbox",
+    "mcp",
+    "lark",
+    "feishu",
+    "oauth"
+  ],
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  },
+  "files": [
+    "lib/**",
+    "config/**",
+    "docker/**",
+    "cordis.patch.yml",
+    "cordis.patch.example.yml",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "prepare": "npm run build",
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=lib/index.js && cp src/client.js lib/client.js",
+    "pretest": "npm run build",
+    "test": "node --test test/*.test.ts",
+    "test:e2e:smoke": "LIVE_E2E=1 node --test test/live-*.e2e.test.ts"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.9"
+  },
+  "dependencies": {
+    "yaml": "^2.8.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-api-session-controller": "*",
+    "@deepseek-ai/dsh-api-workspace-controller": "*",
+    "@deepseek-ai/dsh-client-ui-layout": "*",
+    "@deepseek-ai/dsh-client-ui-renderer": "*",
+    "@deepseek-ai/dsh-client-ui-session": "*",
+    "@deepseek-ai/dsh-client-ui-sidebar": "*",
+    "@deepseek-ai/dsh-client-ui-workspace": "*",
+    "@deepseek-ai/dsh-credentials": "*",
+    "@deepseek-ai/dsh-host-webserver": "*",
+    "@deepseek-ai/dsh-web-app": "*",
+    "react": ">=18.2.0",
+    "react-dom": ">=18.2.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xtangping/dsh-enterprise-hub.git"
+  },
+  "homepage": "https://github.com/0xtangping/dsh-enterprise-hub#readme",
+  "bugs": {
+    "url": "https://github.com/0xtangping/dsh-enterprise-hub/issues"
+  }
+}

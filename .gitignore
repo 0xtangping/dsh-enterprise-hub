@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+lib/
+
+# OS and IDE files
+.DS_Store
+.idea/
+*.swp
+
+# Temporary files and backups
+*.backup*
+*.tmp
+*.pid
+
+# Local environment and secret files
+.env
+.env.*
+*.pem
+*.key

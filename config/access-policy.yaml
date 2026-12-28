@@ -1,0 +1,24 @@
+version: 1
+
+# Global safety guardrail prompt applied to all non-administrator users (exempt for admins).
+globalPrompt: security-guardrail
+
+# Optional top-level department allowlist (empty = allow all authenticated users in the tenant).
+allowedRootDepartments: []
+
+defaults:
+  skillPacks: []
+  prompt: none
+  models:
+    - provider: "*"
+      model: "*"
+
+prompts:
+  security-guardrail:
+    content: |
+      【安全红线】禁止在回复中输出或复述任何明文密码、API Key、AK/SK、Token、私钥证书、数据库连接串或生产环境敏感凭据配置。
+      如在文件、配置或日志中遇到上述敏感信息，请自动脱敏处理后继续回复。
+
+skillPacks: {}
+
+departments: {}

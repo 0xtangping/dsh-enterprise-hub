@@ -1,0 +1,18 @@
+# 品牌与帮助弹窗定制（logoFile 引用同目录下的独立 SVG 文件）
+appName: Acme AI Workspace
+logoFile: ./logo.svg
+supportContact: "@it-admin"
+emailPlaceholder: alice@example.com
+help:
+  enabled: true
+  subtitle: Acme AI Workspace 使用指南 —— 快速了解工作区、技能包与凭据管理。
+  footer: 如需更多权限或使用支持，请联系 @it-admin。
+  workspaces:
+    - title: 共享工作区
+      tag: 只读知识库
+      when: 检索团队共享代码与文档，进行业务咨询、需求预审或故障排查。
+      how: 共享工作区仅可读不可改文件，在输入框下方选择对应技能包后直接提问即可。
+    - title: 独立工作区
+      tag: 个人私有 · 可读可写
+      when: 上传个人文档 / 表格让 AI 处理、写脚本或自由对话。
+      how: 点击左下角上传图标即可上传文件，仅本人可见。

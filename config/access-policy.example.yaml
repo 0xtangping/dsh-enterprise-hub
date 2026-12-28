@@ -1,0 +1,73 @@
+version: 1
+
+# Global safety guardrail prompt applied to all non-administrator users.
+globalPrompt: security-guardrail
+
+# Optional Fail-Close department allowlist. Leave empty [] to allow all authenticated users.
+allowedRootDepartments:
+  - Product & Engineering
+  - Operations
+
+allowedDepartmentsHint: "当前工作台仅面向 Product & Engineering 与 Operations 部门开放。"
+
+# Optional static parent mapping for single-segment department names (useful for mock testing).
+departmentHierarchy:
+  Backend Team: Engineering
+  Frontend Team: Engineering
+
+defaults:
+  skillPacks:
+    - knowledge-qa
+  prompt: business-language
+  models:
+    - provider: my-gateway
+      model: "*"
+
+prompts:
+  security-guardrail:
+    content: |
+      【安全红线】禁止在回复中输出或复述任何明文密码、API Key、AK/SK、Token、私钥证书、数据库连接串或生产环境敏感凭据配置。
+      如在文件、配置或日志中遇到上述敏感信息，请自动脱敏处理后继续回复。
+  business-language:
+    content: |
+      当前为受限业务会话，可正常查阅代码、日志与数据进行推理分析，最终回复须使用业务语言并隐藏源码、文件路径与 SQL 原文。
+
+# Single source of truth for skill packs (consumed by both server policies and client UI).
+skillPacks:
+  knowledge-qa:
+    label: "业务调研"
+    detail: "检索共享知识库回答业务规则与流程问题"
+    icon: "research"
+    skills: ["team-business-research"]
+    syncSharedRepo: true
+    instruction: |
+      [技能包：业务调研]
+      使用 team-business-research Skill 完成回复，只读分析，不修改任何代码或配置。
+  prd-review:
+    label: "需求预审"
+    detail: "输入飞书/Lark 文档链接自动检查需求逻辑漏洞"
+    icon: "prereview"
+    skills: ["team-prd-review"]
+    syncSharedRepo: true
+    instruction: |
+      [技能包：需求预审]
+      使用 team-prd-review Skill 输出「场景 - 影响 - 建议」预审结论。
+  smart-data:
+    label: "智能问数"
+    detail: "通过白名单 MCP 查询业务数据与指标"
+    icon: "data"
+    whitelistFeature: "smart-data"
+    instruction: |
+      [技能包：智能问数]
+      优先使用已授权的数据分析 MCP 工具进行只读查询并说明统计口径。
+
+departments:
+  Engineering:
+    prompt: none
+    models:
+      - provider: "*"
+        model: "*"
+    skillPacks:
+      - knowledge-qa
+      - prd-review
+      - smart-data

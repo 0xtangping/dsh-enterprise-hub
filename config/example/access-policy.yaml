@@ -1,0 +1,75 @@
+version: 1
+
+globalPrompt: security-guardrail
+
+# 留空默认允许所有已认证用户；填入一级部门名后开启 Fail-Close 准入白名单
+allowedRootDepartments: []
+
+departmentHierarchy:
+  Backend Group: R&D
+  Frontend Group: R&D
+
+defaults:
+  skillPacks:
+    - research
+    - prereview
+  prompt: business-language
+  models:
+    - provider: "*"
+      model: "*"
+
+prompts:
+  security-guardrail:
+    file: ./prompts/security-guardrail.md
+  business-language:
+    file: ./prompts/business-language.md
+
+skillPacks:
+  research:
+    label: 业务调研
+    detail: 查询团队共享知识库与现行规则
+    icon: research
+    syncSharedRepo: true
+    skills: []
+    instruction: |
+      [技能包：业务调研]
+      只进行只读业务调研与规则梳理，不修改任何代码、配置或外部文档。
+  prereview:
+    label: 需求预审
+    detail: 检查需求文档逻辑漏洞与规则冲突
+    icon: prereview
+    syncSharedRepo: true
+    skills: []
+    instruction: |
+      [技能包：需求预审]
+      聚焦需求中的矛盾、口径不一致与边界遗漏，输出结构化建议。
+  analytics:
+    label: 数据分析
+    detail: 使用个人数据分析 API Key 查询指标
+    icon: sensors
+    requiredCredential: analytics
+    skills: []
+    instruction: |
+      [技能包：数据分析]
+      使用运行时自动注入的个人 ANALYTICS_API_KEY 环境变量完成只读数据分析，严禁输出明文 Key。
+  smart-data:
+    label: 智能问数
+    detail: 通过受控 MCP 查询业务指标
+    icon: data
+    whitelistFeature: smart-data
+    skills: []
+    instruction: |
+      [技能包：智能问数]
+      优先使用受控 MCP 工具完成只读指标查询与口径核对。
+
+departments:
+  R&D:
+    prompt: none
+    models:
+      - provider: "*"
+        model: "*"
+    skillPacks:
+      - research
+      - prereview
+      - analytics
+      - smart-data

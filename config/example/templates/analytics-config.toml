@@ -1,0 +1,10 @@
+current_context = "default"
+
+[environments.default]
+base_url = "https://analytics.example.com"
+api_key = ""
+
+[contexts.default]
+environment = "default"
+project = "production"
+write_operations_enabled = false
