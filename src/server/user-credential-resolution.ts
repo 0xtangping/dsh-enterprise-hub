@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { currentPrincipal } from './auth-context.ts';
+import { LOCAL_SETUP_TRIAL_PRINCIPAL } from './oauth.ts';
 import { sessionScoper, type SessionScoper } from './session-scoper.ts';
 import type { UserCredentialStore } from './user-credentials.ts';
 
@@ -29,7 +30,8 @@ export function installUserCredentialResolution(
   ctx: any,
   credentialsService: any,
   stores: UserCredentialStore | readonly UserCredentialStore[],
-  scoper: SessionScoper = sessionScoper
+  scoper: SessionScoper = sessionScoper,
+  isSetupTrialActiveSync?: () => boolean
 ): () => void {
   if (!credentialsService || typeof credentialsService.resolve !== 'function' || credentialsService.__lark_user_credential_patched__) {
     return () => {};
@@ -46,6 +48,9 @@ export function installUserCredentialResolution(
   const originalDescribe = typeof credentialsService.describe === 'function'
     ? credentialsService.describe.bind(credentialsService)
     : undefined;
+  const isActiveSetupTrial = (principalKey: string): boolean => (
+    principalKey === LOCAL_SETUP_TRIAL_PRINCIPAL && isSetupTrialActiveSync?.() === true
+  );
   const activeContexts = new Map<string, TurnPrincipalContext>();
   const disposers: Array<() => void> = [];
   credentialsService.__lark_user_credential_patched__ = true;
@@ -56,7 +61,8 @@ export function installUserCredentialResolution(
     const principalKey = activePrincipalKey();
     if (principalKey) {
       const value = targetStore.get(principalKey);
-      return value ? { value, source: 'lark-user' } : undefined;
+      if (value) return { value, source: 'lark-user' };
+      return isActiveSetupTrial(principalKey) ? originalResolve(ref, ...args) : undefined;
     }
     return originalResolve(ref, ...args);
   };
@@ -66,8 +72,12 @@ export function installUserCredentialResolution(
       if (!targetStore) return originalDescribe(ref, ...args);
       const principalKey = activePrincipalKey();
       if (principalKey) {
+        const configured = Boolean(targetStore.status(principalKey).configured);
+        if (!configured && isActiveSetupTrial(principalKey)) {
+          return originalDescribe(ref, ...args);
+        }
         return {
-          configured: Boolean(targetStore.status(principalKey).configured),
+          configured,
           source: 'lark-user',
           writable: false
         };

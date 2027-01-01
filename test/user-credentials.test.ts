@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { principalFor, runWithPrincipal } from '../src/server/auth-context.ts';
-import { LarkOAuthService } from '../src/server/oauth.ts';
+import { LarkOAuthService, LOCAL_SETUP_TRIAL_USER } from '../src/server/oauth.ts';
 import { registerAuthRoutes } from '../src/server/routes.ts';
 import { sessionManager } from '../src/server/session-manager.ts';
 import { SessionScoper } from '../src/server/session-scoper.ts';
@@ -415,6 +415,44 @@ test('通用扩展凭据支持在线鉴权校验（401/403 阻断、超时/5xx �
       assert.equal(await credentials.resolve('ANALYTICS_API_KEY'), undefined);
       assert.equal((await credentials.describe('ANALYTICS_API_KEY'))?.configured, false);
     });
+    dispose();
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('本机体验管理员在激活期间未绑个人 Key 时回退宿主凭据，失效或普通用户严格 Fail-Close', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-trial-cred-'));
+  try {
+    const store = new UserCredentialStore(path.join(directory, 'credentials.json'), 'test-master-key');
+    const scoper = new SessionScoper(path.join(directory, 'owners.json'));
+    let trialActive = true;
+    const credentials = {
+      async resolve(ref: string) { return { value: `host-${ref}`, source: 'env' }; },
+      async describe() { return { configured: true, source: 'env', writable: false }; }
+    };
+    const events = new ContextEvents();
+    const dispose = installUserCredentialResolution(events, credentials, store, scoper, () => trialActive);
+
+    // 1. 体验模式激活且未设个人 Key：回退宿主机凭据
+    await runWithPrincipal(LOCAL_SETUP_TRIAL_USER, async () => {
+      assert.equal((await credentials.resolve(DEFAULT_USER_API_KEY_REF))?.value, `host-${DEFAULT_USER_API_KEY_REF}`);
+      assert.deepEqual(await credentials.describe(DEFAULT_USER_API_KEY_REF), { configured: true, source: 'env', writable: false });
+    });
+
+    // 2. 普通未绑定用户绝不回退宿主机凭据
+    await runWithPrincipal(charlie, async () => {
+      assert.equal(await credentials.resolve(DEFAULT_USER_API_KEY_REF), undefined);
+      assert.equal((await credentials.describe(DEFAULT_USER_API_KEY_REF))?.configured, false);
+    });
+
+    // 3. 体验模式失效后，即使仍持 trial principal 也必须 Fail-Close
+    trialActive = false;
+    await runWithPrincipal(LOCAL_SETUP_TRIAL_USER, async () => {
+      assert.equal(await credentials.resolve(DEFAULT_USER_API_KEY_REF), undefined);
+      assert.equal((await credentials.describe(DEFAULT_USER_API_KEY_REF))?.configured, false);
+    });
+
     dispose();
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

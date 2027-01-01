@@ -18,7 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="#-30-second-overview-vanilla-dsh-vs-enterprise-hub">30-Sec Overview</a> ·
+  <a href="#why-an-enterprise-ai-hub">Why Enterprise Hub</a> ·
+  <a href="#-core-highlight-end-to-end-requirement-lifecycle-alignment-via-one-hub">Core Highlights</a> ·
   <a href="#-what-each-role-gets">By Role</a> ·
   <a href="#-quick-start">Quick Start</a> ·
   <a href="#-team-production-deployment">Production</a> ·
@@ -30,16 +31,25 @@
   <img src="assets/demo.png" alt="DSH Enterprise Hub — Multi-Tenant Enterprise AI Hub & Requirement-Lifecycle Skill Packs" width="100%">
 </p>
 
-## ⚡ 30-Second Overview: Vanilla DSH vs. Enterprise Hub
+## Why an "Enterprise AI Hub"
 
-| Area | Vanilla DSH (Single-User) | With `dsh-enterprise-hub` (Enterprise Hub) |
-| :--- | :--- | :--- |
-| **Auth & Org RBAC** | Local single-user, no org login | **Lark (International) & Feishu (CN) OAuth** with automatic org/department sync & Fail-Close allowlists |
-| **Workspace Isolation** | Direct host directory access | **Dual workspaces**: shared read-only knowledge/code base + private writable per-user workspace (optional Docker sandbox) |
-| **Team Skills** | Prompts scattered on laptops | **9 bundled lifecycle skills** + visual hot-editable Skill Packs & department matrix — zero restart |
-| **API Keys & Billing** | Shared global key | Per-user encrypted API keys (AES-256-GCM), dynamic model catalog & quota indicator |
-| **Local Agent Sync** | Disconnected from Web hub | **Personal API Tokens + Workflows + `/.well-known/skills`** let Codex / Claude Code / DSH query the hub under real org RBAC |
-| **DSH Compatibility** | — | **`v0.4` dual-compatible** with DSH `0.4.0-rc.2` and `0.3.x`, safely enabling body search, turn outline, unread badges & `Cmd+/` shortcuts |
+Out-of-the-box DSH is built for individual developers (no organization sign-in, shared host directories and global API keys). In real enterprise AI adoption, the hardest bottleneck is rarely model access itself — it is **multi-layer misalignment across the organization**:
+
+- **Context misalignment slows handoffs**: Everyone holds a different slice of business and codebase context. When an incident fires, tickets bounce from frontend → backend → operations, burning time re-aligning context at every hop.
+- **Unstandardized skills cause uneven delivery**: Personal prompts and skills stay scattered on individual machines without team-level curation, so the same requirement produces wildly different quality across engineers.
+- **Fragmented models & harnesses create capability gaps**: Different people run different models, harnesses, and toolchains, leaving no consistent quality baseline.
+- **Cross-department silos amplify the gap**: As adoption expands across **Engineering, Product, QA, and Operations**, every team using its own isolated AI magnifies knowledge drift and conflicting definitions.
+
+That is why **`dsh-enterprise-hub`** is designed as an **Enterprise AI Hub** rather than just a multi-tenant shell — adding a complete governance layer directly inside DSH with zero external database or heavyweight infrastructure, driven by YAML as a single source of truth to unify shared context, curated skills, models, and permissions across the **entire requirement lifecycle**.
+
+## 🎯 Core Highlight: End-to-End Requirement-Lifecycle Alignment via One Hub
+
+`dsh-enterprise-hub` converges scattered individual AI usage into governed organizational capabilities through **Web Hub Skill Packs + Local Workflow Distribution + Department Policies**:
+
+- **Web Hub · Requirement-Lifecycle Skill Packs (`skillPacks`)**: Centrally define and curate stage packs in `access-policy.yaml` (**Business Research → PRD Draft → PRD Pre-Review → Test Case → Release Check → Incident Analysis → Data Analytics → Smart BI**) with visual zero-restart hot editing. Each pack binds curated instructions, underlying Skills, credential gates, whitelist checks, and shared-repo sync rules — automatically synchronized between frontend UI and backend enforcement.
+- **Local Agents · Workflow Onboarding & Skill Distribution (`workflows` + `/.well-known/skills`)**: Admins declare standardized team engineering/review/delivery workflows in `extensions.yaml`. Users open **Personal Settings → Workflows**, enter their local paths, and copy a ready-to-run setup prompt for local agents (Codex / Claude Code / DSH). Combined with personal API Tokens (**Tokens** tab) and `POST /api/v1/chat`, local agents query the hub under the employee's real department permissions.
+- **Shared Context Foundation · Role-Aware Alignment**: Combine global security guardrails, a single shared knowledge/code foundation, and department-level prompts (technical implementation details for engineering vs. plain business language for non-technical teams) so every department collaborates on the same source of truth.
+- **`v0.4` Dual Compatibility & Safe UX Upgrades**: Dual-compatible with DSH `0.4.0-rc.2` and `0.3.x`, safely enabling tenant-isolated conversation body search, turn outline navigation, unread status badges, and `Cmd+/` shortcuts for ordinary users.
 
 ## 👥 What Each Role Gets
 
@@ -78,7 +88,7 @@ dsh plugin --profile web add dsh-enterprise-hub
 
 > [!NOTE]
 > **GUI install**: Open DSH Web → **Plugins → Add Plugin**, search `dsh-enterprise-hub`, and enable it.
-> To install a version published within the last 24 hours (bypassing pnpm's cooldown), specify the version explicitly: `dsh plugin --profile web add dsh-enterprise-hub@0.4.1`.
+> To install a version published within the last 24 hours (bypassing pnpm's cooldown), specify the version explicitly: `dsh plugin --profile web add dsh-enterprise-hub@0.4.2`.
 
 <details>
 <summary>Advanced: Build from source / Docker tenant sandbox image</summary>
@@ -263,7 +273,7 @@ No. Host skills in `~/.agents/skills/` always take precedence over bundled `hub-
 <details>
 <summary>Why doesn't <code>dsh plugin add</code> install a newly published npm version immediately?</summary>
 
-DSH's embedded pnpm skips versions published less than 24 hours ago by default. Specify the exact version instead: `dsh plugin --profile web add dsh-enterprise-hub@0.4.1`.
+DSH's embedded pnpm skips versions published less than 24 hours ago by default. Specify the exact version instead: `dsh plugin --profile web add dsh-enterprise-hub@0.4.2`.
 
 </details>
 

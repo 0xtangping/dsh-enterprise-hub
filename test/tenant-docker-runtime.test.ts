@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { LarkPrincipal } from '../src/types.ts';
 import { runWithPrincipal } from '../src/server/auth-context.ts';
+import { LOCAL_SETUP_TRIAL_USER } from '../src/server/oauth.ts';
 import { WorkspacePolicy } from '../src/server/workspace-policy.ts';
 import { DockerClient, buildTar } from '../src/runtime/docker-client.ts';
 import {
@@ -1201,4 +1202,134 @@ test('spillStore saves sandboxed tenant spills inside tenant userRoot/.dsh-spill
   );
   assert.deepEqual(fs.readdirSync(hostEscapeTarget), []);
   assert.ok(adminSpace);
+});
+
+test('tenantDockerRuntime.enabled=false 跳过容器隔离直连宿主机，同时保留扩展凭据环境注入', async (t) => {
+  const { directory, policy } = await fixture();
+  t.after(() => fs.promises.rm(directory, { recursive: true, force: true }));
+  let hostResolveCalls = 0;
+  let capturedSpawnEnv: Record<string, string> | undefined;
+  let hostConfineCalls = 0;
+  const context: any = {
+    fs: {
+      async resolve(value: string) { hostResolveCalls += 1; return { targetKey: value, displayPath: value }; },
+      processPath: (target: any) => target.targetKey,
+      fileUrl: (target: any) => `file://${target.targetKey}`,
+      contains: () => true,
+      stat: async () => ({ type: 'file', size: 1 }),
+      lstat: async () => undefined,
+      readText: async () => 'host-content',
+      streamText: async () => (async function* () {})(),
+      readBytes: async () => new Uint8Array(),
+      readByteRange: async () => new Uint8Array(),
+      listDir: async () => [],
+      writeText: async () => ({}),
+      editText: async () => ({}),
+      patchText: async () => ({}),
+      deleteFile: async () => ({ before: null }),
+      moveFile: async () => ({ sourceDeleted: true }),
+      watch: async () => async () => {}
+    },
+    subprocess: {
+      resolveExecutable: async (value: string) => value,
+      spawn(spec: any) { capturedSpawnEnv = spec?.env; return { done: Promise.resolve({ exitCode: 0 }) }; },
+      spawnTerminal: async (spec: any) => ({ env: spec?.env })
+    },
+    sandbox: {
+      confine(argv: string[]) { hostConfineCalls += 1; return { argv, enforcement: 'host' }; }
+    },
+    inject(_names: string[], callback: Function) { callback(this); }
+  };
+  const extraStore = new UserCredentialStore(path.join(directory, 'extra.json'), 'master-key', 'ANALYTICS_API_KEY');
+  extraStore.set(principalA.key, 'secret-analytics-key');
+  const restore = installTenantDockerRuntime(
+    context,
+    policy,
+    { enabled: false, socketPath: '/missing/docker.sock' },
+    undefined,
+    undefined,
+    [{ config: { id: 'analytics', ref: 'ANALYTICS_API_KEY', label: 'Analytics' } as any, store: extraStore }]
+  );
+  t.after(restore);
+
+  const sharedFile = path.join(policy.sharedWorkspacePath, 'doc.md');
+  const resolved = await runWithPrincipal(userA, () => context.fs.resolve(sharedFile, { cwd: policy.sharedWorkspacePath }));
+  assert.equal(resolved.targetKey, sharedFile);
+  assert.equal(hostResolveCalls, 1);
+
+  await runWithPrincipal(userA, () => context.subprocess.spawn({ cwd: policy.sharedWorkspacePath, env: { BASE: '1' } }));
+  assert.equal(capturedSpawnEnv?.BASE, '1');
+  assert.equal(capturedSpawnEnv?.ANALYTICS_API_KEY, 'secret-analytics-key');
+
+  const confined = await runWithPrincipal(userA, () => context.sandbox.confine(['ls'], { cwd: policy.sharedWorkspacePath }));
+  assert.equal(confined.enforcement, 'host');
+  assert.equal(hostConfineCalls, 1);
+});
+
+test('零配置本机体验管理员在激活期间绕过 Docker 直连宿主机，失效后 Fail-Close 恢复容器隔离', async (t) => {
+  const { directory, policy } = await fixture();
+  t.after(() => fs.promises.rm(directory, { recursive: true, force: true }));
+  let trialActive = true;
+  policy.setSetupTrialCheck(() => trialActive);
+
+  let hostResolveCalls = 0;
+  let hostSpawnCalls = 0;
+  let hostConfineCalls = 0;
+  const context: any = {
+    fs: {
+      async resolve(value: string) { hostResolveCalls += 1; return { targetKey: value, displayPath: value }; },
+      processPath: (target: any) => target.targetKey,
+      fileUrl: (target: any) => `file://${target.targetKey}`,
+      contains: () => true,
+      stat: async () => ({ type: 'file', size: 1 }),
+      lstat: async () => undefined,
+      readText: async () => 'host-trial',
+      streamText: async () => (async function* () {})(),
+      readBytes: async () => new Uint8Array(),
+      readByteRange: async () => new Uint8Array(),
+      listDir: async () => [],
+      writeText: async () => ({}),
+      editText: async () => ({}),
+      patchText: async () => ({}),
+      deleteFile: async () => ({ before: null }),
+      moveFile: async () => ({ sourceDeleted: true }),
+      watch: async () => async () => {}
+    },
+    subprocess: {
+      resolveExecutable: async (value: string) => value,
+      spawn() { hostSpawnCalls += 1; return { done: Promise.resolve({ exitCode: 0 }) }; },
+      spawnTerminal: async () => ({})
+    },
+    sandbox: {
+      confine(argv: string[]) { hostConfineCalls += 1; return { argv, enforcement: 'host' }; }
+    },
+    inject(_names: string[], callback: Function) { callback(this); }
+  };
+  // 故意指向不存在的 docker.sock，验证体验模式完全不触碰 Docker
+  const restore = installTenantDockerRuntime(context, policy, { socketPath: '/missing/docker.sock' });
+  t.after(restore);
+
+  const sharedFile = path.join(policy.sharedWorkspacePath, 'readme.md');
+  const indepFile = path.join(policy.independentWorkspaceRoot, 'local_setup_trial_admin', 'tmp', 'note.md');
+  const r1 = await runWithPrincipal(LOCAL_SETUP_TRIAL_USER, () => context.fs.resolve(sharedFile, { cwd: policy.sharedWorkspacePath }));
+  const r2 = await runWithPrincipal(LOCAL_SETUP_TRIAL_USER, () => context.fs.resolve(indepFile, { cwd: path.dirname(indepFile) }));
+  assert.equal(r1.targetKey, sharedFile);
+  assert.equal(r2.targetKey, indepFile);
+  assert.equal(await runWithPrincipal(LOCAL_SETUP_TRIAL_USER, () => context.fs.readText(r1)), 'host-trial');
+  assert.equal(hostResolveCalls, 2);
+
+  await runWithPrincipal(LOCAL_SETUP_TRIAL_USER, () => context.subprocess.spawn({ cwd: policy.sharedWorkspacePath }));
+  assert.equal(hostSpawnCalls, 1);
+
+  const confined = await runWithPrincipal(LOCAL_SETUP_TRIAL_USER, () => context.sandbox.confine(['ls'], { cwd: policy.sharedWorkspacePath }));
+  assert.equal(confined.enforcement, 'host');
+  assert.equal(hostConfineCalls, 1);
+
+  // OAuth 配置完成导致体验失效后，必须 Fail-Close 不再放行宿主机
+  trialActive = false;
+  await assert.rejects(
+    () => runWithPrincipal(LOCAL_SETUP_TRIAL_USER, () => context.fs.resolve(sharedFile, { cwd: policy.sharedWorkspacePath })),
+    /ENOENT|Docker|connect/
+  );
+  assert.equal(hostResolveCalls, 2);
 });

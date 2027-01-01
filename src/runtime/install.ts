@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { LarkPrincipal } from '../types.ts';
 import { currentPrincipal } from '../server/auth-context.ts';
+import { LOCAL_SETUP_TRIAL_PRINCIPAL } from '../server/oauth.ts';
 import { currentTurnPrincipalKey } from '../server/user-credential-resolution.ts';
 import {
   buildTenantExtraCredentialsEnv,
@@ -97,6 +98,9 @@ function runtimePrincipal(
 ): LarkPrincipal | undefined {
   const principal = currentPrincipal();
   if (!principal) return undefined;
+  if (principal.key === LOCAL_SETUP_TRIAL_PRINCIPAL && workspacePolicy.isAdministrator(principal)) {
+    return undefined;
+  }
   if (!workspacePolicy.isAdministrator(principal)) return principal;
 
   if (targetPath && workspacePolicy.isAdministratorWorkspacePath(targetPath, principal)) {
@@ -258,6 +262,24 @@ export function installTenantDockerRuntime(
     if (activeConfigs.length > 0) ensureExtraCredentialConfigFiles(os.homedir(), activeConfigs);
     return { ...spec, env: nextEnv };
   };
+
+  if (config.enabled === false || manager.config?.enabled === false) {
+    if (extraCredentials.length > 0) {
+      ctx.inject(['subprocess'], (innerCtx: any) => {
+        const runtime = innerCtx.subprocess;
+        restorers.push(replace(runtime, 'spawn', (original) => function (spec: any) {
+          return original.call(this, withHostExtraCredentialsEnv(spec));
+        }));
+        restorers.push(replace(runtime, 'spawnTerminal', (original) => async function (spec: any) {
+          return await original.call(this, withHostExtraCredentialsEnv(spec));
+        }));
+      });
+    }
+    return async () => {
+      manager.dispose();
+      for (const restore of restorers.reverse()) restore();
+    };
+  }
 
   ctx.inject(['fs'], (innerCtx: any) => {
     const fs = innerCtx.fs;

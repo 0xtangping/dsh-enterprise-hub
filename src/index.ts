@@ -300,7 +300,13 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
     accessPolicy,
     extraCredentialRuntimeEntries
   );
-  const disposeCredentials = installUserCredentialResolution(ctx, ctx.credentials, allPersonalStores);
+  const disposeCredentials = installUserCredentialResolution(
+    ctx,
+    ctx.credentials,
+    allPersonalStores,
+    undefined,
+    isSetupTrialAllowedSync
+  );
 
   const dynamicCatalog = providerDirectory.dynamicCatalog
     ? new DynamicModelCatalogService({
