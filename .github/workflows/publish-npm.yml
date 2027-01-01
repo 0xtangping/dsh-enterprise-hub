@@ -25,8 +25,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
+          node-version: 24
           cache: npm
 
       - name: Check if version already published
@@ -49,10 +48,8 @@ jobs:
           npm ci
           npm test
 
-      - name: Publish to npm
+      - name: Publish to npm (OIDC Trusted Publisher)
         if: steps.check.outputs.exists == 'false'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --access public --provenance
 
       - name: Create git tag
