@@ -2152,8 +2152,8 @@ window.__ModuleLoader__.load({
         { id: 'profile', label: '账号管理' },
         ...(showTokensTab ? [{ id: 'tokens', label: '令牌管理' }] : []),
         ...(showWorkflowsTab ? [{ id: 'workflows', label: '工作流管理' }] : []),
-        ...(canManageWhitelist ? [{ id: 'whitelist', label: '白名单管理' }] : []),
-        ...(canManageSkillPacks ? [{ id: 'skillpacks', label: '技能包管理' }] : [])
+        ...(canManageSkillPacks ? [{ id: 'skillpacks', label: '技能包管理' }] : []),
+        ...(canManageWhitelist ? [{ id: 'whitelist', label: '白名单管理' }] : [])
       ];
 
       const modal = needCredentialBind
