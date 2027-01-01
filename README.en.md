@@ -111,10 +111,9 @@ RUN apk add --no-cache py3-pip && \
 
 ### 2. Path A: 1-Minute Local Trial (Zero Config, No OAuth App, No Docker)
 
-Restart `dsh web` right after installing. When Feishu / Lark OAuth credentials are not configured yet, `dsh web` prints a loopback-only **`setup (首次配置引导)`** URL containing a one-time `Setup Token` (strictly limited to direct `127.0.0.1` access; rejected behind proxies or remote hosts):
+Restart `dsh web` right after installing and open `http://127.0.0.1:3080` — you land directly on the **First-Run Setup Page** (strictly limited to fresh zero-config local installs with no OAuth/admins/`publicBaseUrl`/department allowlist and direct `127.0.0.1` access; automatically Fail-Closed on production servers, proxies, or remote hosts):
 
-1. Click the setup link in your terminal; if you installed via the Web UI or run `dsh web` in the background, run `cat ~/.dsh/enterprise_hub_setup_token` in a local shell to read the `0600` token and unlock the page.
-2. Click **"Enter as Local Trial Admin"** to open the workspace immediately:
+1. Click **"Enter as Local Trial Admin"** to open the workspace immediately:
    - **6 requirement-lifecycle Skill Packs** (Business Research / PRD Draft / Requirement Pre-Review / Test Case / Release Check / Incident Analysis) are preloaded out of the box and wired to the 9 bundled skills;
    - Open **Personal Settings → Skill Packs / Workflows** to try live visual editing and the multi-level department permission matrix;
    - No per-user API key gate and no Docker required — reuses your host models and is automatically revoked the moment real OAuth credentials are configured.
@@ -362,7 +361,7 @@ pnpm inside DSH skips package versions published within the last 24 hours by def
 <details>
 <summary>How can I test locally without configuring a Feishu/Lark app?</summary>
 
-- **Quick single-user trial**: When OAuth is unconfigured, open the loopback setup link (or read the token via `cat ~/.dsh/enterprise_hub_setup_token`) and click **"Enter as Local Trial Admin"**.
+- **Quick single-user trial**: On a fresh zero-config local install without OAuth, open `http://127.0.0.1:3080` and click **"Enter as Local Trial Admin"**.
 - **Multi-role testing (admin / ordinary / departments)**: On loopback (`127.0.0.1` / `localhost`) only, temporarily enable `oauth.allowMockAuth: true` with `oauth.mockUsers`, then visit `/api/auth/lark/login?mock=<user>`. **Always keep `allowMockAuth: false` in production.**
 
 </details>

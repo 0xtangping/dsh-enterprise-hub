@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -58,10 +57,8 @@ import {
 } from './plugin-config.ts';
 
 const OAUTH_STATE_COOKIE_NAME = 'dsh_lark_oauth_state';
-const SETUP_TOKEN_COOKIE_NAME = 'dsh_setup_token';
 
 const SETUP_ERROR_MESSAGES: Record<string, string> = {
-  invalid_token: '一次性本机启动口令（Setup Token）无效或已过期，请从 dsh web 终端启动日志复制最新口令。',
   missing_fields: '请完整填写 App ID 与 App Secret。',
   invalid_format: 'App ID / App Secret 格式无效（仅允许可见 ASCII 字符，长度 4~256，不能包含空格或中文）。',
   invalid_credentials: 'App ID 或 App Secret 校验未通过，请检查凭证是否正确，或确认「飞书（国内版）/ Lark（国际版）」未选反。',
@@ -104,7 +101,7 @@ export interface AuthRoutesOptions {
   uiConfig?: ClientUiConfig;
   managedConfig?: ManagedConfigController;
   restartPreflight?: () => Promise<RestartPreflightResult>;
-  setupToken?: string;
+  allowLocalSetup?: boolean;
   onSetupOAuthSaved?: (platform: OAuthPlatform) => void | Promise<void>;
 }
 
@@ -238,7 +235,7 @@ interface LoginPageOptions {
   platform: OAuthPlatform;
   platformName: string;
   redirectUri: string;
-  setupMode: 'none' | 'locked' | 'unlocked';
+  setupWizard: boolean;
   setupSaved: boolean;
   setupError: string;
   canSaveCredentials: boolean;
@@ -253,7 +250,7 @@ function sendLoginPage(res: any, opts: LoginPageOptions): void {
     platform,
     platformName,
     redirectUri,
-    setupMode,
+    setupWizard,
     setupSaved,
     setupError,
     canSaveCredentials
@@ -274,78 +271,65 @@ function sendLoginPage(res: any, opts: LoginPageOptions): void {
   let pageTitle = `${safePlatform} 授权登录 · ${safeAppName}`;
   let footerText = `认证完成后自动返回 ${safeAppName}`;
 
-  if (configured || mockEnabled || setupMode === 'none') {
+  if (configured || mockEnabled || !setupWizard) {
     const actionHref = configured ? '/api/auth/lark/login?start=1' : '/api/auth/lark/login?mock=developer';
     const actionLabel = configured ? `使用 ${safePlatform} 授权登录` : '使用本机测试身份授权';
     const environmentHint = configured
-      ? `点击后跳转至 ${safePlatform} 官方授权页完成身份验证（当前浏览器已登录时可直接一键授权，未登录支持扫码）。`
+      ? `点击后跳转至 ${safePlatform} 官方授权页完成身份验证<br><span class="sub-hint">已登录浏览器可一键授权，未登录支持扫码</span>`
       : `当前未配置 ${safePlatform} 应用，仅开放 loopback 本机测试授权。`;
     const action = configured || mockEnabled
       ? `<a class="authorize" href="${actionHref}">${actionLabel}</a>`
       : `<div class="error">${safePlatform} OAuth 尚未配置，请联系${escapeHtml(branding.supportContact)}。</div>`;
     bodyContent = `<div class="scan" aria-hidden="true">${shieldIcon}</div><h1>${safePlatform} 授权登录</h1><p>${environmentHint}</p>${notices}${action}`;
-  } else if (setupMode === 'locked') {
-    cardMaxWidth = '460px';
-    pageTitle = `首次启动引导 · ${safeAppName}`;
-    footerText = '仅限本机 127.0.0.1 直连访问 · 配置 OAuth 后自动关闭';
-    bodyContent = [
-      `<div class="scan" aria-hidden="true">${shieldIcon}</div>`,
-      '<h1>首次启动配置引导</h1>',
-      '<p>当前尚未配置飞书 / Lark OAuth。请直接点击 <code>dsh web</code> 启动终端打印的 <strong>setup (首次配置引导)</strong> 链接；若从图形界面或后台启动看不到终端，可在本机终端执行以下命令获取一次性口令：</p>',
-      '<input class="readonly-url" type="text" readonly value="cat ~/.dsh/enterprise_hub_setup_token" aria-label="获取 Setup Token 命令" style="margin: -10px 0 18px;">',
-      notices,
-      '<form class="setup-form" method="POST" action="/api/auth/setup/unlock">',
-      '<label class="field"><span>一次性启动口令（Setup Token）</span><input type="password" name="setupToken" required autocomplete="off" placeholder="粘贴终端日志或上述命令输出的 Setup Token"></label>',
-      '<button type="submit" class="authorize">验证并进入配置</button>',
-      '</form>'
-    ].join('');
   } else {
-    cardMaxWidth = '540px';
-    pageTitle = `初次配置引导 · ${safeAppName}`;
-    footerText = '仅限本机 127.0.0.1 直连 · 凭据加密保存于 ~/.dsh/.credentials.yaml (0600)';
+    cardMaxWidth = '480px';
+    pageTitle = `快速开始 · ${safeAppName}`;
+    footerText = '仅本机访问 · 凭据加密保存，免重启生效';
     const feishuChecked = platform === 'feishu' ? ' checked' : '';
     const larkChecked = platform !== 'feishu' ? ' checked' : '';
     const credsHint = canSaveCredentials
       ? ''
-      : '<div class="error">当前运行环境凭据服务不支持在线写入，请将 LARK_APP_ID 与 LARK_APP_SECRET 写入 ~/.dsh/.env 后刷新。</div>';
+      : '<div class="error">当前环境不支持在线保存凭据，请在 ~/.dsh/.env 配置 LARK_APP_ID / LARK_APP_SECRET 后刷新。</div>';
     bodyContent = [
-      '<h1>初次启动配置引导</h1>',
-      '<p class="setup-sub">无需手改配置，先本机 10 秒体验或直接接入飞书 / Lark。</p>',
+      '<h1>快速开始</h1>',
       notices,
       credsHint,
       '<section class="setup-box trial-box">',
-      '<h2>快速体验：10 秒本机试玩（无需飞书应用）</h2>',
-      '<p class="trial-desc">立即以临时「本机体验管理员」进入工作台，直接体验预置的 6 个需求全生命周期技能包、9 个内置技能与管理后台；配置好飞书 / Lark 后体验会话将自动失效。</p>',
+      '<h2>本机快速体验</h2>',
+      '<p class="trial-desc">免配置直进工作台，体验预置技能包与管理后台</p>',
       '<form method="POST" action="/api/auth/setup/trial">',
-      '<button type="submit" class="authorize">立即以本机体验管理员进入</button>',
+      '<button type="submit" class="authorize">立即体验</button>',
       '</form>',
       '</section>',
       '<section class="setup-box">',
-      '<h2>正式接入：配置飞书 / Lark 企业自建应用（免重启）</h2>',
+      '<h2>接入飞书 / Lark</h2>',
+      '<details class="guide">',
+      '<summary>配置步骤与回调地址</summary>',
       '<ol class="steps">',
-      '<li>在开放平台创建<strong>企业自建应用</strong>并启用<strong>网页应用</strong>能力；</li>',
-      `<li>在「安全设置」添加重定向 URL：<input class="readonly-url" type="text" readonly value="${safeRedirectUri}" aria-label="OAuth 回调 URL"></li>`,
-      '<li>开通权限 <code>contact:user.email:readonly</code>（启用分部门管控加开 <code>contact:user.department:readonly</code>、<code>contact:department.base:readonly</code> 并设置通讯录可见范围），<strong>创建版本并发布上线</strong>；</li>',
+      '<li>开放平台创建企业自建应用并启用网页应用</li>',
+      `<li>安全设置添加回调 URL：<input class="readonly-url" type="text" readonly value="${safeRedirectUri}" aria-label="OAuth 回调 URL"></li>`,
+      '<li>开通 <code>contact:user.email:readonly</code> 并发布（分部门管控另开部门只读权限）</li>',
       '</ol>',
+      '</details>',
       '<form class="setup-form" method="POST" action="/api/auth/setup/oauth">',
-      '<div class="field"><span>平台版本</span><div class="radios">',
-      `<label class="radio"><input type="radio" name="platform" value="feishu"${feishuChecked}> 飞书（国内版）</label>`,
-      `<label class="radio"><input type="radio" name="platform" value="lark"${larkChecked}> Lark（国际版）</label>`,
-      '</div></div>',
+      '<div class="radios">',
+      `<label class="radio"><input type="radio" name="platform" value="feishu"${feishuChecked}> 飞书（国内）</label>`,
+      `<label class="radio"><input type="radio" name="platform" value="lark"${larkChecked}> Lark（国际）</label>`,
+      '</div>',
       '<label class="field"><span>App ID</span><input type="text" name="appId" required autocomplete="off" placeholder="cli_xxxxxxxxxxxxxxxx"></label>',
-      '<label class="field"><span>App Secret</span><input type="password" name="appSecret" required autocomplete="off" placeholder="粘贴应用 App Secret"></label>',
-      `<button type="submit" class="secondary-btn"${canSaveCredentials ? '' : ' disabled'}>校验凭证并保存（免重启生效）</button>`,
+      '<label class="field"><span>App Secret</span><input type="password" name="appSecret" required autocomplete="off" placeholder="粘贴 App Secret"></label>',
+      `<button type="submit" class="secondary-btn"${canSaveCredentials ? '' : ' disabled'}>保存并启用</button>`,
       '</form>',
       '</section>'
     ].join('');
   }
 
-  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${pageTitle}</title><style>:root { color-scheme: light; font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; } * { box-sizing: border-box; } body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px 0; color: #1f2329; background: #f5f6f8; } main { width: min(94vw, ${cardMaxWidth}); padding: 32px 32px 28px; text-align: center; border: 1px solid #e5e7eb; border-radius: 20px; background: #fff; box-shadow: 0 12px 32px rgba(31,35,41,.08); } .brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 22px; color: #0c73ed; font-size: 24px; font-weight: 700; letter-spacing: .02em; } .logo { display: flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; } .logo svg { width: 100%; height: 100%; display: block; } .scan { width: 96px; height: 96px; margin: 0 auto 22px; display: grid; place-items: center; border: 1px solid #dbe4ff; border-radius: 20px; background: #f4f7ff; } .scan svg { width: 54px; height: 54px; color: #3370ff; } h1 { margin: 0 0 10px; color: #1f2329; font-size: 24px; line-height: 1.3; } h2 { margin: 0 0 10px; color: #1f2329; font-size: 15px; font-weight: 600; text-align: left; } p { margin: 0 auto 22px; color: #646a73; font-size: 14px; line-height: 1.65; } .setup-sub { margin-bottom: 16px; } code { padding: 1px 5px; border-radius: 4px; background: #f2f3f5; color: #1f2329; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; } .authorize { display: block; width: 100%; padding: 12px 18px; border: 0; color: white; font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; border-radius: 10px; background: #3370ff; box-shadow: 0 4px 12px rgba(51,112,255,.2); cursor: pointer; transition: background-color .15s ease,box-shadow .15s ease; } .authorize:hover:not(:disabled) { background: #285cc4; box-shadow: 0 6px 16px rgba(51,112,255,.24); } .authorize:disabled { opacity: .5; cursor: not-allowed; } .secondary-btn { display: block; width: 100%; padding: 10px 16px; border: 1px solid #d0d5dd; border-radius: 10px; background: #fff; color: #1f2329; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color .15s ease,border-color .15s ease; } .secondary-btn:hover { background: #f8fafc; border-color: #98a2b3; } .notice { margin: 0 0 16px; padding: 10px 12px; color: #237b4b; border: 1px solid #b7ebc6; border-radius: 10px; background: #f0fff4; font-size: 13px; text-align: left; } .error { margin: 0 0 16px; padding: 10px 12px; color: #d03050; border: 1px solid #ffd0d8; border-radius: 10px; background: #fff2f4; font-size: 13px; text-align: left; } .setup-box { text-align: left; padding: 16px; border: 1px solid #e5e7eb; border-radius: 14px; background: #fafbfc; margin-bottom: 14px; } .setup-box:last-of-type { margin-bottom: 0; } .trial-box { background: #f4f7ff; border-color: #dbe4ff; } .trial-desc { margin: 0 0 12px; font-size: 13px; color: #646a73; text-align: left; } .steps { margin: 0 0 14px; padding-left: 18px; color: #4e5969; font-size: 12.5px; line-height: 1.7; } .steps li { margin-bottom: 6px; } .readonly-url { display: block; width: 100%; margin-top: 4px; padding: 7px 10px; border: 1px solid #d0d5dd; border-radius: 8px; background: #fff; color: #1f2329; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; } .setup-form { display: grid; gap: 12px; text-align: left; } .field { display: grid; gap: 5px; font-size: 13px; color: #344054; font-weight: 500; } .field input[type="text"], .field input[type="password"] { width: 100%; padding: 9px 12px; border: 1px solid #d0d5dd; border-radius: 9px; background: #fff; color: #1f2329; font: inherit; font-size: 13.5px; } .field input:focus { outline: none; border-color: #3370ff; box-shadow: 0 0 0 3px rgba(51,112,255,.12); } .radios { display: flex; gap: 16px; flex-wrap: wrap; padding: 2px 0; } .radio { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; color: #1f2329; cursor: pointer; } footer { margin-top: 20px; color: #8f959e; font-size: 12px; }</style></head><body><main><div class="brand"><span class="logo">${branding.logoSvg}</span><span>${safeAppName}</span></div>${bodyContent}<footer>${footerText}</footer></main></body></html>`;
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${pageTitle}</title><style>:root { color-scheme: light; font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; } * { box-sizing: border-box; } body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px 0; color: #1f2329; background: #f5f6f8; } main { width: min(94vw, ${cardMaxWidth}); padding: 30px 30px 26px; text-align: center; border: 1px solid #e5e7eb; border-radius: 20px; background: #fff; box-shadow: 0 12px 32px rgba(31,35,41,.08); } .brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 20px; color: #0c73ed; font-size: 24px; font-weight: 700; letter-spacing: .02em; } .logo { display: flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; } .logo svg { width: 100%; height: 100%; display: block; } .scan { width: 96px; height: 96px; margin: 0 auto 22px; display: grid; place-items: center; border: 1px solid #dbe4ff; border-radius: 20px; background: #f4f7ff; } .scan svg { width: 54px; height: 54px; color: #3370ff; } h1 { margin: 0 0 16px; color: #1f2329; font-size: 24px; line-height: 1.3; } h2 { margin: 0 0 8px; color: #1f2329; font-size: 15px; font-weight: 600; text-align: left; } p { margin: 0 auto 22px; color: #646a73; font-size: 14px; line-height: 1.65; } .sub-hint { display: inline-block; margin-top: 4px; color: #8f959e; font-size: 12.5px; } code { padding: 1px 5px; border-radius: 4px; background: #f2f3f5; color: #1f2329; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; } .authorize { display: block; width: 100%; padding: 11px 18px; border: 0; color: white; font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; border-radius: 10px; background: #3370ff; box-shadow: 0 4px 12px rgba(51,112,255,.2); cursor: pointer; transition: background-color .15s ease,box-shadow .15s ease; } .authorize:hover:not(:disabled) { background: #285cc4; box-shadow: 0 6px 16px rgba(51,112,255,.24); } .authorize:disabled { opacity: .5; cursor: not-allowed; } .secondary-btn { display: block; width: 100%; padding: 10px 16px; border: 1px solid #d0d5dd; border-radius: 10px; background: #fff; color: #1f2329; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color .15s ease,border-color .15s ease; } .secondary-btn:hover { background: #f8fafc; border-color: #98a2b3; } .notice { margin: 0 0 14px; padding: 10px 12px; color: #237b4b; border: 1px solid #b7ebc6; border-radius: 10px; background: #f0fff4; font-size: 13px; text-align: left; } .error { margin: 0 0 14px; padding: 10px 12px; color: #d03050; border: 1px solid #ffd0d8; border-radius: 10px; background: #fff2f4; font-size: 13px; text-align: left; } .setup-box { text-align: left; padding: 16px; border: 1px solid #e5e7eb; border-radius: 14px; background: #fafbfc; margin-bottom: 14px; } .setup-box:last-of-type { margin-bottom: 0; } .trial-box { background: #f4f7ff; border-color: #dbe4ff; } .trial-desc { margin: 0 0 12px; font-size: 13px; color: #646a73; text-align: left; } .guide { margin: 0 0 12px; font-size: 12.5px; color: #4e5969; } .guide summary { cursor: pointer; color: #3370ff; font-weight: 500; user-select: none; } .steps { margin: 8px 0 0; padding-left: 18px; line-height: 1.7; } .steps li { margin-bottom: 5px; } .readonly-url { display: block; width: 100%; margin-top: 4px; padding: 6px 9px; border: 1px solid #d0d5dd; border-radius: 8px; background: #fff; color: #1f2329; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; } .setup-form { display: grid; gap: 11px; text-align: left; } .field { display: grid; gap: 5px; font-size: 13px; color: #344054; font-weight: 500; } .field input[type="text"], .field input[type="password"] { width: 100%; padding: 9px 12px; border: 1px solid #d0d5dd; border-radius: 9px; background: #fff; color: #1f2329; font: inherit; font-size: 13.5px; } .field input:focus { outline: none; border-color: #3370ff; box-shadow: 0 0 0 3px rgba(51,112,255,.12); } .radios { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; } .radio { display: inline-flex; align-items: center; gap: 6px; color: #1f2329; cursor: pointer; } footer { margin-top: 18px; color: #8f959e; font-size: 12px; }</style></head><body><main><div class="brand"><span class="logo">${branding.logoSvg}</span><span>${safeAppName}</span></div>${bodyContent}<footer>${footerText}</footer></main></body></html>`;
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
-    'Referrer-Policy': 'no-referrer',
+    'Referrer-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY'
   });
@@ -585,24 +569,6 @@ async function readFormOrJsonBody(req: any, maxBytes = 8 * 1024): Promise<Record
   return Object.fromEntries(new URLSearchParams(body));
 }
 
-function timingSafeStringEqual(a: string, b: string): boolean {
-  if (!a || !b) return false;
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
-}
-
-function setupTokenCookie(token: string, secure: boolean, clear = false): string {
-  return [
-    `${SETUP_TOKEN_COOKIE_NAME}=${clear ? '' : encodeURIComponent(token)}`,
-    'Path=/api/auth',
-    'HttpOnly',
-    'SameSite=Strict',
-    clear ? 'Max-Age=0' : 'Max-Age=1800',
-    secure ? 'Secure' : ''
-  ].filter(Boolean).join('; ');
-}
-
 function isDirectLoopback(req: any): boolean {
   return isLoopbackRequest(req) && !hasForwardingHeaders(req);
 }
@@ -688,7 +654,7 @@ export function registerAuthRoutes(
     whitelistStore,
     managedConfig,
     restartPreflight,
-    setupToken,
+    allowLocalSetup = false,
     onSetupOAuthSaved
   } = options;
 
@@ -730,7 +696,7 @@ export function registerAuthRoutes(
   const checkAuth = async (req: any, res: any, methods: string[], withOk = false) => {
     const auth = checkAuthAndMethod(req, res, methods, withOk, configuredBase);
     if (!auth) return null;
-    if (auth.principal.key === LOCAL_SETUP_TRIAL_PRINCIPAL && (!setupToken || await oauthService.isConfigured())) {
+    if (auth.principal.key === LOCAL_SETUP_TRIAL_PRINCIPAL && (!allowLocalSetup || await oauthService.isConfigured())) {
       revokeSetupTrialSessions();
       sendJson(res, 401, withOk ? { ok: false, error: 'authentication-required' } : { error: 'authentication-required' });
       return null;
@@ -760,31 +726,9 @@ export function registerAuthRoutes(
         const startRealAuthorization = loginUrl.searchParams.get('start') === '1';
         const configured = await oauthService.isConfigured();
         const directLoopback = isDirectLoopback(req);
-        const querySetupToken = loginUrl.searchParams.get('setupToken');
-        if (!configured && setupToken && querySetupToken !== null && directLoopback) {
-          if (timingSafeStringEqual(querySetupToken.trim(), setupToken)) {
-            res.writeHead(302, {
-              'Set-Cookie': setupTokenCookie(setupToken, secure),
-              Location: '/api/auth/lark/login',
-              'Cache-Control': 'no-store'
-            });
-            res.end();
-            return;
-          }
-          res.writeHead(302, {
-            Location: '/api/auth/lark/login?setupError=invalid_token',
-            'Cache-Control': 'no-store'
-          });
-          res.end();
-          return;
-        }
         if (requestedMockUser === null && !startRealAuthorization) {
           const mockEnabled = oauthService.isMockAuthEnabled() && directLoopback;
-          const cookieSetupToken = cookieValue(req, SETUP_TOKEN_COOKIE_NAME) || '';
-          const setupUnlocked = Boolean(setupToken && timingSafeStringEqual(cookieSetupToken, setupToken));
-          const setupMode = configured || mockEnabled || !setupToken || !directLoopback
-            ? 'none'
-            : (setupUnlocked ? 'unlocked' : 'locked');
+          const setupWizard = !configured && !mockEnabled && allowLocalSetup && directLoopback;
           return sendLoginPage(res, {
             configured,
             mockEnabled,
@@ -793,7 +737,7 @@ export function registerAuthRoutes(
             platform: oauthService.config.platform,
             platformName: getPlatformName(),
             redirectUri,
-            setupMode,
+            setupWizard,
             setupSaved: loginUrl.searchParams.get('setupSaved') === '1',
             setupError: loginUrl.searchParams.get('setupError') || '',
             canSaveCredentials: typeof credentials?.set === 'function'
@@ -836,15 +780,14 @@ export function registerAuthRoutes(
 
     const checkSetupPostGate = async (
       req: any,
-      res: any,
-      allowCookieToken: boolean
+      res: any
     ): Promise<{ secure: boolean; acceptsJson: boolean; body: Record<string, any> } | null> => {
       const acceptsJson = String(req?.headers?.accept || '').includes('application/json');
       if (String(req.method || 'GET').toUpperCase() !== 'POST') {
         sendJson(res, 405, { ok: false, error: 'method-not-allowed' }, { Allow: 'POST' });
         return null;
       }
-      if (!setupToken) {
+      if (!allowLocalSetup) {
         sendJson(res, 403, { ok: false, error: 'setup-disabled' });
         return null;
       }
@@ -868,28 +811,11 @@ export function registerAuthRoutes(
         sendJson(res, error?.message === 'request-body-too-large' ? 413 : 400, { ok: false, error: error?.message || 'invalid-body' });
         return null;
       }
-      const bodyToken = typeof body.setupToken === 'string' ? body.setupToken.trim() : '';
-      const cookieMatched = allowCookieToken && timingSafeStringEqual(cookieValue(req, SETUP_TOKEN_COOKIE_NAME) || '', setupToken);
-      if (!cookieMatched && !timingSafeStringEqual(bodyToken, setupToken)) {
-        respondSetupError(res, acceptsJson, 403, 'invalid-setup-token', 'invalid_token');
-        return null;
-      }
       return { secure: getRawRequestOrigin(req).secure, acceptsJson, body };
     };
 
-    exact('/api/auth/setup/unlock', async (req: any, res: any) => {
-      const gate = await checkSetupPostGate(req, res, false);
-      if (!gate) return;
-      const cookie = setupTokenCookie(setupToken!, gate.secure);
-      if (gate.acceptsJson) {
-        return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie });
-      }
-      res.writeHead(302, { 'Set-Cookie': cookie, Location: '/api/auth/lark/login', 'Cache-Control': 'no-store' });
-      res.end();
-    });
-
     exact('/api/auth/setup/oauth', async (req: any, res: any) => {
-      const gate = await checkSetupPostGate(req, res, true);
+      const gate = await checkSetupPostGate(req, res);
       if (!gate) return;
       const { body } = gate;
       const rawPlatform = typeof body.platform === 'string' ? body.platform.trim().toLowerCase() : '';
@@ -927,12 +853,10 @@ export function registerAuthRoutes(
         logger?.warn?.(`[dsh-enterprise-hub] Setup OAuth save failed: ${error?.message || String(error)}`);
         return respondSetupError(res, gate.acceptsJson, 500, 'save-failed', 'save_failed');
       }
-      const clearSetupCookie = setupTokenCookie('', gate.secure, true);
       if (gate.acceptsJson) {
-        return sendJson(res, 200, { ok: true, platform }, { 'Set-Cookie': clearSetupCookie });
+        return sendJson(res, 200, { ok: true, platform });
       }
       res.writeHead(302, {
-        'Set-Cookie': clearSetupCookie,
         Location: '/api/auth/lark/login?setupSaved=1',
         'Cache-Control': 'no-store'
       });
@@ -940,7 +864,7 @@ export function registerAuthRoutes(
     });
 
     exact('/api/auth/setup/trial', async (req: any, res: any) => {
-      const gate = await checkSetupPostGate(req, res, true);
+      const gate = await checkSetupPostGate(req, res);
       if (!gate) return;
       await workspacePolicy?.ensureInitialWorkspace({ key: LOCAL_SETUP_TRIAL_PRINCIPAL, user: LOCAL_SETUP_TRIAL_USER });
       const session = sessionManager.createSession(LOCAL_SETUP_TRIAL_USER);
@@ -1099,7 +1023,7 @@ export function registerAuthRoutes(
       let principal = user ? { key: principalKey(user), user } : undefined;
       let setupTrialMode = false;
       if (principal?.key === LOCAL_SETUP_TRIAL_PRINCIPAL) {
-        if (!setupToken || await oauthService.isConfigured()) {
+        if (!allowLocalSetup || await oauthService.isConfigured()) {
           revokeSetupTrialSessions();
           user = null;
           principal = undefined;

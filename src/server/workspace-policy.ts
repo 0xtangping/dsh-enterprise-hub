@@ -200,6 +200,10 @@ export class WorkspacePolicy {
     this.setupTrialCheck = check;
   }
 
+  public hasConfiguredAdministrators(): boolean {
+    return this.administratorUsers.size > 0;
+  }
+
   public isAdministrator(principal?: LarkPrincipal): boolean { return Boolean(principal && this.isAdministratorKey(principal.key)); }
   public isAdministratorKey(principalKey: unknown): boolean {
     if (typeof principalKey !== 'string') return false;

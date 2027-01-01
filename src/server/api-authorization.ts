@@ -53,7 +53,7 @@ export interface WebAuthenticationOptions {
   primaryCredentialRef?: string;
   verifySetupTrialSession?: () => Promise<boolean>;
   isSetupTrialActiveSync?: () => boolean;
-  getSetupEntryUrl?: (baseUrl: string) => string | undefined;
+  shouldAutoOpenWeb?: () => boolean;
 }
 
 export function revokePrincipalConnections(principal: string): void {
@@ -299,11 +299,7 @@ export function installWebAuthentication(
 
     const disposeEntryUrl = ctx.on('webserver/entry-url', (baseUrl: string, entries: Array<{ label: string; url: string; open?: boolean }>) => {
       if (Array.isArray(entries)) {
-        entries.push({ label: 'dsh web', url: baseUrl, open: false });
-        const setupUrl = options.getSetupEntryUrl?.(baseUrl);
-        if (setupUrl) {
-          entries.push({ label: 'setup (首次配置引导)', url: setupUrl, open: false });
-        }
+        entries.push({ label: 'dsh web', url: baseUrl, open: options.shouldAutoOpenWeb?.() === true });
       }
     });
     if (typeof disposeEntryUrl === 'function') restorers.push(disposeEntryUrl);

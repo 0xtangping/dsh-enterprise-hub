@@ -2535,7 +2535,6 @@ test('首次启动引导页、Setup Token 安全隔离、本机体验模式与�
     assert.equal(registeredPath, fs.realpathSync(sharedDir));
 
     const credStore = new UserCredentialStore(path.join(tmpDir, 'user-creds.json'), 'master-key-for-test');
-    const setupToken = 'test_setup_token_1234567890';
     const routes = new Map<string, any>();
     registerAuthRoutes(
       { register(route: any) { routes.set(route.path, route.handler); } },
@@ -2544,11 +2543,19 @@ test('首次启动引导页、Setup Token 安全隔离、本机体验模式与�
         credentials,
         credentialStore: credStore,
         workspacePolicy,
-        setupToken,
+        allowLocalSetup: true,
         onSetupOAuthSaved: (platform) => {
           managedStore.update({ oauthPlatform: platform }, 'local_setup');
         }
       }
+    );
+
+    // 校验：当 allowLocalSetup 未开启（例如已配置企业 administratorUsers / publicBaseUrl / 部门白名单）时严格 Fail-Close
+    const enterpriseRoutes = new Map<string, any>();
+    registerAuthRoutes(
+      { register(route: any) { enterpriseRoutes.set(route.path, route.handler); } },
+      oauthService,
+      { credentials, credentialStore: credStore, workspacePolicy, allowLocalSetup: false }
     );
 
     const makeReq = (opts: {
@@ -2577,16 +2584,32 @@ test('首次启动引导页、Setup Token 安全隔离、本机体验模式与�
       end(body = '') { this.body = body; }
     });
 
+    // 0. 企业配置态 (allowLocalSetup: false) 即使未配 OAuth 也严格 Fail-Close
+    const enterpriseLogin = makeRes();
+    await enterpriseRoutes.get('/api/auth/lark/login')(makeReq({ url: '/api/auth/lark/login' }), enterpriseLogin);
+    assert.equal(enterpriseLogin.status, 200);
+    assert.match(enterpriseLogin.body, /OAuth 尚未配置/);
+    assert.doesNotMatch(enterpriseLogin.body, /\/api\/auth\/setup\/trial/);
+
+    const enterpriseTrial = makeRes();
+    await enterpriseRoutes.get('/api/auth/setup/trial')(makeReq({
+      method: 'POST',
+      url: '/api/auth/setup/trial',
+      headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080' }
+    }), enterpriseTrial);
+    assert.equal(enterpriseTrial.status, 403);
+    assert.equal(JSON.parse(enterpriseTrial.body).error, 'setup-disabled');
+
     // 1. 非本机或携带反向代理头访问：保持 Fail-Close，不渲染引导页且 setup 接口一律 403
     const remoteLogin = makeRes();
     await routes.get('/api/auth/lark/login')(makeReq({ url: '/api/auth/lark/login', remoteAddress: '10.0.0.9' }), remoteLogin);
     assert.equal(remoteLogin.status, 200);
     assert.match(remoteLogin.body, /OAuth 尚未配置/);
-    assert.doesNotMatch(remoteLogin.body, /\/api\/auth\/setup\/unlock/);
+    assert.doesNotMatch(remoteLogin.body, /\/api\/auth\/setup\/trial/);
 
     const proxiedLogin = makeRes();
     await routes.get('/api/auth/lark/login')(makeReq({
-      url: `/api/auth/lark/login?setupToken=${setupToken}`,
+      url: '/api/auth/lark/login',
       headers: { 'x-forwarded-for': '203.0.113.5' }
     }), proxiedLogin);
     assert.equal(proxiedLogin.status, 200);
@@ -2596,8 +2619,7 @@ test('首次启动引导页、Setup Token 安全隔离、本机体验模式与�
     await routes.get('/api/auth/setup/trial')(makeReq({
       method: 'POST',
       url: '/api/auth/setup/trial',
-      headers: { accept: 'application/json', 'x-forwarded-host': 'ai.example.com' },
-      body: `setupToken=${setupToken}`
+      headers: { accept: 'application/json', 'x-forwarded-host': 'ai.example.com' }
     }), proxiedTrial);
     assert.equal(proxiedTrial.status, 403);
     assert.equal(JSON.parse(proxiedTrial.body).error, 'setup-loopback-only');
@@ -2606,8 +2628,7 @@ test('首次启动引导页、Setup Token 安全隔离、本机体验模式与�
     await routes.get('/api/auth/setup/trial')(makeReq({
       method: 'POST',
       url: '/api/auth/setup/trial',
-      headers: { accept: 'application/json', 'x-forwarded-proto': 'https' },
-      body: `setupToken=${setupToken}`
+      headers: { accept: 'application/json', 'x-forwarded-proto': 'https' }
     }), protoProxiedTrial);
     assert.equal(protoProxiedTrial.status, 403);
     assert.equal(JSON.parse(protoProxiedTrial.body).error, 'setup-loopback-only');
@@ -2617,53 +2638,26 @@ test('首次启动引导页、Setup Token 安全隔离、本机体验模式与�
     await routes.get('/api/auth/setup/trial')(makeReq({
       method: 'POST',
       url: '/api/auth/setup/trial',
-      headers: { accept: 'application/json', 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' },
-      body: `setupToken=${setupToken}`
+      headers: { accept: 'application/json', 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' }
     }), crossSiteTrial);
     assert.equal(crossSiteTrial.status, 403);
     assert.equal(JSON.parse(crossSiteTrial.body).error, 'cross-site-request-rejected');
 
-    // 3. 本机直连未解锁：展示 Setup Token 验证页及本机自救命令
-    const lockedRes = makeRes();
-    await routes.get('/api/auth/lark/login')(makeReq({ url: '/api/auth/lark/login' }), lockedRes);
-    assert.equal(lockedRes.status, 200);
-    assert.match(lockedRes.body, /\/api\/auth\/setup\/unlock/);
-    assert.match(lockedRes.body, /cat ~\/\.dsh\/enterprise_hub_setup_token/);
+    // 3. 零配置本机直连：直接展示免口令单页引导（快速体验 + 正式接入）
+    const directRes = makeRes();
+    await routes.get('/api/auth/lark/login')(makeReq({ url: '/api/auth/lark/login' }), directRes);
+    assert.equal(directRes.status, 200);
+    assert.match(directRes.body, /\/api\/auth\/setup\/trial/);
+    assert.match(directRes.body, /\/api\/auth\/setup\/oauth/);
+    assert.doesNotMatch(directRes.body, /name="setupToken"/);
+    assert.match(directRes.body, /http:\/\/127\.0\.0\.1:3080\/api\/auth\/lark\/callback/);
 
-    // 错误 token 拒绝
-    const badUnlock = makeRes();
-    await routes.get('/api/auth/setup/unlock')(makeReq({
-      method: 'POST',
-      url: '/api/auth/setup/unlock',
-      headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080' },
-      body: 'setupToken=wrong_token'
-    }), badUnlock);
-    assert.equal(badUnlock.status, 403);
-
-    // 4. 通过 ?setupToken= 解锁，拿到 HttpOnly Cookie 并渲染路径 1 + 路径 2
-    const unlockViaQuery = makeRes();
-    await routes.get('/api/auth/lark/login')(makeReq({ url: `/api/auth/lark/login?setupToken=${setupToken}` }), unlockViaQuery);
-    assert.equal(unlockViaQuery.status, 302);
-    assert.equal(unlockViaQuery.headers.Location, '/api/auth/lark/login');
-    const setupCookie = String(unlockViaQuery.headers['Set-Cookie']).split(';')[0];
-    assert.ok(setupCookie.startsWith('dsh_setup_token='));
-
-    const unlockedPage = makeRes();
-    await routes.get('/api/auth/lark/login')(makeReq({
-      url: '/api/auth/lark/login',
-      headers: { cookie: setupCookie }
-    }), unlockedPage);
-    assert.equal(unlockedPage.status, 200);
-    assert.match(unlockedPage.body, /\/api\/auth\/setup\/oauth/);
-    assert.match(unlockedPage.body, /\/api\/auth\/setup\/trial/);
-    assert.match(unlockedPage.body, /http:\/\/127\.0\.0\.1:3080\/api\/auth\/lark\/callback/);
-
-    // 5. 路径 2：开启本机体验管理员会话
+    // 4. 路径 2：免口令一键开启本机体验管理员会话
     const trialRes = makeRes();
     await routes.get('/api/auth/setup/trial')(makeReq({
       method: 'POST',
       url: '/api/auth/setup/trial',
-      headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080', cookie: setupCookie }
+      headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080' }
     }), trialRes);
     assert.equal(trialRes.status, 200);
     const trialSessionCookie = String(trialRes.headers['Set-Cookie']).split(';')[0];
@@ -2704,19 +2698,19 @@ test('首次启动引导页、Setup Token 安全隔离、本机体验模式与�
       requirePrimaryCredential: true,
       verifySetupTrialSession: async () => !(await oauthService.isConfigured()),
       isSetupTrialActiveSync: () => oauthService.isConfiguredSync() === false,
-      getSetupEntryUrl: (baseUrl) => oauthService.isConfiguredSync() === false ? `${baseUrl}/api/auth/lark/login?setupToken=${setupToken}` : undefined
+      shouldAutoOpenWeb: () => oauthService.isConfiguredSync() === false
     });
     try {
-      const entries: Array<{ label: string; url: string }> = [];
+      const entries: Array<{ label: string; url: string; open?: boolean }> = [];
       entryUrlHandler('http://127.0.0.1:3080', entries);
-      assert.ok(entries.some((e) => e.url.includes(`setupToken=${setupToken}`)));
+      assert.ok(entries.some((e) => e.url === 'http://127.0.0.1:3080' && e.open === true));
 
       const apiDuringTrial = makeRes();
       let passed = false;
       await webHandler({ url: '/api/sessions', headers: { cookie: trialSessionCookie } }, apiDuringTrial, async () => { passed = true; });
       assert.equal(passed, true, '本机体验管理员应豁免首次个人 API Key 门禁');
 
-      // 6. 路径 1：在线探针拦截无效凭据（绝不保存锁死）；合法凭据保存后热切换 feishu + 自动吊销体验会话 + setup 接口立即 403
+      // 5. 路径 1：在线探针拦截无效凭据（绝不保存锁死）；合法凭据保存后热切换 feishu + 自动吊销体验会话 + setup 接口立即 403
       context.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         assert.equal(url, 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal');
@@ -2737,7 +2731,7 @@ test('首次启动引导页、Setup Token 安全隔离、本机体验模式与�
       await routes.get('/api/auth/setup/oauth')(makeReq({
         method: 'POST',
         url: '/api/auth/setup/oauth',
-        headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080', cookie: setupCookie },
+        headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080' },
         body: 'platform=feishu&appId=cli_demo123456&appSecret=wrong_secret'
       }), badSaveOAuth);
       assert.equal(badSaveOAuth.status, 400);
@@ -2748,7 +2742,7 @@ test('首次启动引导页、Setup Token 安全隔离、本机体验模式与�
       await routes.get('/api/auth/setup/oauth')(makeReq({
         method: 'POST',
         url: '/api/auth/setup/oauth',
-        headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080', cookie: setupCookie },
+        headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080' },
         body: 'platform=feishu&appId=cli_demo123456&appSecret=sec_demo654321'
       }), saveOAuth);
       assert.equal(saveOAuth.status, 200);
@@ -2781,7 +2775,7 @@ test('首次启动引导页、Setup Token 安全隔离、本机体验模式与�
       await routes.get('/api/auth/setup/trial')(makeReq({
         method: 'POST',
         url: '/api/auth/setup/trial',
-        headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080', cookie: setupCookie }
+        headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080' }
       }), retryTrial);
       assert.equal(retryTrial.status, 403);
       assert.equal(JSON.parse(retryTrial.body).error, 'oauth-already-configured');

@@ -25,8 +25,6 @@ export * from './server/managed-config.ts';
 export * from './server/smart-data-policy.ts';
 export * from './runtime/tenant-container-manager.ts';
 
-import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installOwnerPropagation, installWebAuthentication, revokePrincipalConnections } from './server/api-authorization.ts';
@@ -93,7 +91,7 @@ import {
   type WellKnownSkillsConfig,
   type WorkflowItemConfig
 } from './server/plugin-config.ts';
-import { resolveDshHomeDir, resolveDshStoragePath } from './utils/storage-utils.ts';
+import { resolveDshStoragePath } from './utils/storage-utils.ts';
 import { expandTilde } from './utils/path-utils.ts';
 
 export const name = 'dsh-enterprise-hub';
@@ -154,39 +152,6 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
   const tokenOnboarding = resolveTokenOnboardingConfig(config.tokenOnboarding, branding.appName);
 
   const oauthService = new LarkOAuthService(oauthConfig, ctx.credentials);
-  const setupToken = crypto.randomBytes(18).toString('base64url');
-  const setupTokenFilePath = path.join(resolveDshHomeDir(), 'enterprise_hub_setup_token');
-  let setupTokenFileWritten = false;
-  const writeSetupTokenFile = () => {
-    try {
-      const dir = path.dirname(setupTokenFilePath);
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      const tmp = path.join(dir, `.setup-token-${process.pid}-${Date.now()}.tmp`);
-      fs.writeFileSync(tmp, `${setupToken}\n`, { encoding: 'utf8', mode: 0o600 });
-      fs.chmodSync(tmp, 0o600);
-      fs.renameSync(tmp, setupTokenFilePath);
-      setupTokenFileWritten = true;
-    } catch {}
-  };
-  const removeSetupTokenFile = (onlyIfWritten = false) => {
-    if (onlyIfWritten && !setupTokenFileWritten) return;
-    setupTokenFileWritten = false;
-    try {
-      if (fs.existsSync(setupTokenFilePath)) fs.unlinkSync(setupTokenFilePath);
-    } catch {}
-  };
-  const isSetupTrialAllowedSync = (): boolean => oauthService.isConfiguredSync() === false;
-  if (typeof ctx.credentials?.resolve === 'function') {
-    void oauthService.isConfigured().then((configured) => {
-      if (!configured) {
-        writeSetupTokenFile();
-        const fallbackUrl = `http://127.0.0.1:${process.env.DSH_WEB_PORT || '3080'}/api/auth/lark/login?setupToken=${encodeURIComponent(setupToken)}`;
-        ctx.logger?.info?.(`[dsh-enterprise-hub] OAuth 尚未配置，本机首次配置引导链接: ${fallbackUrl} (Setup Token 已写入 ${setupTokenFilePath})`);
-      } else {
-        removeSetupTokenFile();
-      }
-    }).catch(() => {});
-  }
   const credentialStore = primaryCredential.enabled
     ? new UserCredentialStore(config.userCredentialPath, config.userCredentialMasterKey, primaryCredential.ref)
     : undefined;
@@ -217,7 +182,6 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
   const protectedCredentialRefs = new Set<string>(allPersonalStores.map((store) => store.ref));
 
   const workspacePolicy = new WorkspacePolicy(config);
-  workspacePolicy.setSetupTrialCheck(isSetupTrialAllowedSync);
   const modelPreferenceStore = new UserModelPreferenceStore(config.userModelPreferencePath);
   const defaultPolicyPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../config/access-policy.yaml');
   const accessPolicy = config.accessPolicy
@@ -226,6 +190,14 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
       ? AccessPolicy.fromFile(config.accessPolicyPath, { required: true })
       : AccessPolicy.fromFile(defaultPolicyPath);
   accessPolicy.applyRuntimeOverrides(managedConfigStore.getOverrides());
+  const allowLocalSetup = !config.publicBaseUrl
+    && !workspacePolicy.hasConfiguredAdministrators()
+    && !accessPolicy.hasDepartmentRestriction();
+  const isSetupTrialAllowedSync = (): boolean => allowLocalSetup && oauthService.isConfiguredSync() === false;
+  workspacePolicy.setSetupTrialCheck(isSetupTrialAllowedSync);
+  if (allowLocalSetup && typeof ctx.credentials?.resolve === 'function') {
+    void oauthService.isConfigured().catch(() => {});
+  }
   const skillPackStore = new SkillPackStore(
     config.skillPacksPath || process.env.DSH_SKILL_PACKS_PATH || resolveDshStoragePath('lark_skill_packs.json'),
     () => accessPolicy.getValidSkillPackIds()
@@ -368,7 +340,6 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
   });
 
   ctx.effect?.(() => () => {
-    removeSetupTokenFile(true);
     disposeCredentials();
     return disposeTenantRuntime();
   }, 'dsh-enterprise-hub: user credentials & tenant Docker runtime');
@@ -442,9 +413,8 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
         gatedMcp,
         uiConfig,
         managedConfig: managedConfigController,
-        setupToken,
+        allowLocalSetup,
         onSetupOAuthSaved: (platform) => {
-          removeSetupTokenFile();
           managedConfigStore.update({ oauthPlatform: platform }, 'local_setup');
         }
       }));
@@ -483,9 +453,7 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
           requirePrimaryCredential: primaryCredential.required,
           primaryCredentialRef: primaryCredential.ref,
           verifySetupTrialSession: async () => {
-            const configured = await oauthService.isConfigured();
-            if (configured) {
-              removeSetupTokenFile();
+            if (!allowLocalSetup || await oauthService.isConfigured()) {
               sessionManager.deleteSessionsByPrincipal(LOCAL_SETUP_TRIAL_PRINCIPAL);
               revokePrincipalConnections(LOCAL_SETUP_TRIAL_PRINCIPAL);
               return false;
@@ -493,9 +461,7 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
             return true;
           },
           isSetupTrialActiveSync: isSetupTrialAllowedSync,
-          getSetupEntryUrl: (baseUrl) => oauthService.isConfiguredSync() === false
-            ? `${baseUrl.replace(/\/+$/, '')}/api/auth/lark/login?setupToken=${encodeURIComponent(setupToken)}`
-            : undefined
+          shouldAutoOpenWeb: isSetupTrialAllowedSync
         }
       ));
     } catch (error) {
