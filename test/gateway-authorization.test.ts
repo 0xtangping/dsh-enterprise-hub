@@ -6,10 +6,14 @@ import test from 'node:test';
 import {
   attachPrincipalToPeer,
   currentPrincipal,
-  principalFor
+  principalFor,
+  runWithPrincipal
 } from '../src/server/auth-context.ts';
 import { installOwnerPropagation } from '../src/server/api-authorization.ts';
-import { patchTypertGatewayAuthorization } from '../src/server/gateway-authorization.ts';
+import {
+  patchSessionSearchAuthorization,
+  patchTypertGatewayAuthorization
+} from '../src/server/gateway-authorization.ts';
 import { SessionScoper } from '../src/server/session-scoper.ts';
 import { WorkspacePolicy } from '../src/server/workspace-policy.ts';
 
@@ -1402,6 +1406,476 @@ test('DSH 0.3 models 命名空间放行普通用户且屏蔽 0.3 新增管理事
       assert.deepEqual(events.map((e) => e.type), ['ready']);
     } finally {
       dispose();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('DSH 0.4 兼容：session/searchStream 隔离、session/resumeQueue 鉴权、workspace 环境与 checkResources 权限边界', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-gw-04-compat-'));
+  try {
+    const sharedPath = path.join(dir, 'shared');
+    const adminPath = path.join(dir, 'admin-repo');
+    const indepRoot = path.join(dir, 'users');
+    fs.mkdirSync(sharedPath);
+    fs.mkdirSync(adminPath);
+    const registry = new WorkspaceRegistryStub();
+    const scoper = new SessionScoper(path.join(dir, 'owners.json'));
+    const policy = new WorkspacePolicy({
+      sharedWorkspacePath: sharedPath,
+      independentWorkspaceRoot: indepRoot,
+      administratorUsers: [principalFor(admin1).key],
+      administratorWorkspacePaths: [adminPath],
+      independentSessionAccessPath: path.join(dir, 'independent.json'),
+      workspaceOwnerPath: path.join(dir, 'ws-owners.json')
+    });
+    await policy.attachRegistry(registry);
+
+    const sharedWs = registry.list().find((ws: any) => ws.path === fs.realpathSync(sharedPath))!;
+    (sharedWs as any).defaultEnvironmentId = 'env-shared';
+    const adminWs = await registry.create(adminPath);
+    (adminWs as any).defaultEnvironmentId = 'env-admin';
+    const aliceDir = await policy.ensureUserRoot(principalFor(alice));
+    const aliceWs = await registry.create(aliceDir);
+    (aliceWs as any).defaultEnvironmentId = 'env-alice';
+    policy.markWorkspaceOwner(aliceWs, principalFor(alice));
+
+    scoper.bindOwner('alice-s1', principalFor(alice));
+    scoper.bindOwner('bob-s1', principalFor(bob));
+    scoper.bindOwner('admin-s1', principalFor(admin1));
+    policy.markIndependentWritableSession('alice-s1', principalFor(alice));
+    policy.markIndependentWritableSession('bob-s1', principalFor(bob));
+    adminWs.sessionIds.push('admin-s1');
+
+    const skillPackStore: any = {
+      get: (id: string) => (id === 'alice-s1' ? { packId: 'business-research', principal: principalFor(bob).key } : undefined)
+    };
+
+    let searchStreamCalls = 0;
+    let resumeQueueCalls = 0;
+    let updateEnvCalls = 0;
+    let checkResourcesCalls = 0;
+    let archiveAllCalls = 0;
+    const gateway: any = {
+      async dispatchRpc(endpoint: string) {
+        if (endpoint === 'session/resumeQueue') {
+          resumeQueueCalls++;
+          return { ok: true, value: { resumed: true } };
+        }
+        if (endpoint === 'workspace/updateEnvironment') {
+          updateEnvCalls++;
+          return { ok: true, value: { environment: { environmentId: 'env-admin', resources: [] } } };
+        }
+        if (endpoint === 'workspace/checkResources') {
+          checkResourcesCalls++;
+          return { ok: true, value: { unavailable: [] } };
+        }
+        if (endpoint === 'workspace/archiveAllSessions') {
+          archiveAllCalls++;
+          return {
+            ok: true,
+            value: {
+              archivedSessionIds: ['alice-s1', 'bob-s1'],
+              newlyArchivedSessionIds: ['alice-s1', 'bob-s1']
+            }
+          };
+        }
+        return { ok: true, value: {} };
+      },
+      async openWireStream(endpoint: string) {
+        if (endpoint === 'session/searchStream') {
+          searchStreamCalls++;
+          return (async function* () {
+            yield {
+              type: 'matches',
+              items: [
+                { sessionId: 'alice-s1', field: 'response', snippet: 'alice reply' },
+                { sessionId: 'alice-s1', field: 'thinking', snippet: 'secret thinking' },
+                { sessionId: 'alice-s1', field: 'tool-call', snippet: 'secret tool' },
+                { sessionId: 'alice-child', field: 'response', snippet: 'subagent reply' },
+                { sessionId: 'bob-s1', field: 'response', snippet: 'bob reply' }
+              ]
+            };
+            yield {
+              type: 'matches',
+              items: [
+                { sessionId: 'admin-s1', field: 'thinking', snippet: 'admin' },
+                { sessionId: 'admin-child', field: 'tool-result', snippet: 'child' }
+              ]
+            };
+            yield { type: 'done', hasMore: false, available: true, complete: true };
+          })();
+        }
+        if (endpoint === 'workspace/follow') {
+          const aliceNewDir = path.join(aliceDir, 'subproj');
+          const bobDir = path.join(indepRoot, 'bob-proj');
+          return (async function* () {
+            yield {
+              type: 'baseline',
+              value: {
+                items: [
+                  { workspaceId: adminWs.workspaceId, path: adminWs.path, defaultEnvironmentId: 'env-admin', sessionIds: ['admin-s1'] },
+                  { workspaceId: aliceWs.workspaceId, path: aliceWs.path, defaultEnvironmentId: 'env-alice', sessionIds: ['alice-s1'] },
+                  { workspaceId: sharedWs.workspaceId, path: sharedWs.path, defaultEnvironmentId: 'env-shared', sessionIds: [] }
+                ],
+                environments: [
+                  { environmentId: 'env-admin', resources: [{ kind: 'dir', path: adminWs.path }] },
+                  { environmentId: 'env-alice', resources: [{ kind: 'dir', path: aliceWs.path }] },
+                  { environmentId: 'env-shared', resources: [{ kind: 'dir', path: sharedWs.path }] }
+                ],
+                archivedSessionIds: [],
+                pinnedSessionIds: []
+              }
+            };
+            // 0.4 新建工作区顺序：先发 environment，再发 upsert
+            yield { type: 'environment', environment: { environmentId: 'env-alice-new', resources: [{ kind: 'dir', path: aliceNewDir }] } };
+            yield { type: 'upsert', workspace: { workspaceId: 'ws-alice-new', path: aliceNewDir, defaultEnvironmentId: 'env-alice-new', sessionIds: [] } };
+            yield { type: 'environment', environment: { environmentId: 'env-bob-new', resources: [{ kind: 'dir', path: bobDir }] } };
+            yield { type: 'upsert', workspace: { workspaceId: 'ws-bob-new', path: bobDir, defaultEnvironmentId: 'env-bob-new', sessionIds: [] } };
+            yield { type: 'environment', environment: { environmentId: 'env-admin', resources: [] } };
+            yield { type: 'environment', environment: { environmentId: 'env-alice', resources: [] } };
+            yield { type: 'environmentRemoved', environmentId: 'env-admin' };
+            yield { type: 'environmentRemoved', environmentId: 'env-alice' };
+          })();
+        }
+        return (async function* () {})();
+      }
+    };
+
+    const sessions = {
+      get: (id: string) => (
+        id === 'admin-child'
+          ? { header: { origin: 'subagent', parentSession: 'admin-s1' } }
+          : id === 'alice-child'
+            ? { header: { origin: 'subagent', parentSession: 'alice-s1' } }
+            : undefined
+      )
+    };
+    const dispose = patchTypertGatewayAuthorization(gateway, scoper, policy, { sessions, skillPackStore });
+    try {
+      const signal = new AbortController().signal;
+      const alicePeer = makePeer(alice);
+      const bobPeer = makePeer(bob);
+      const adminPeer = makePeer(admin1);
+
+      // 1. session/searchStream: 普通用户仅可见本人非 subagent 且字段为 title/prompt/response 的命中；管理员可见自己和自己的子会话全字段
+      const aliceSearchFrames: any[] = [];
+      for await (const frame of await gateway.openWireStream('session/searchStream', { args: { request: { query: 'test' } } }, undefined, alicePeer, signal)) {
+        aliceSearchFrames.push(frame);
+      }
+      assert.equal(searchStreamCalls, 1);
+      assert.deepEqual(aliceSearchFrames, [
+        { type: 'matches', items: [{ sessionId: 'alice-s1', field: 'response', snippet: 'alice reply' }] },
+        { type: 'done', hasMore: false, available: true, complete: true }
+      ]);
+
+      const adminSearchFrames: any[] = [];
+      for await (const frame of await gateway.openWireStream('session/searchStream', { args: { request: { query: 'test' } } }, undefined, adminPeer, signal)) {
+        adminSearchFrames.push(frame);
+      }
+      assert.equal(searchStreamCalls, 2);
+      assert.deepEqual(adminSearchFrames, [
+        {
+          type: 'matches',
+          items: [
+            { sessionId: 'admin-s1', field: 'thinking', snippet: 'admin' },
+            { sessionId: 'admin-child', field: 'tool-result', snippet: 'child' }
+          ]
+        },
+        { type: 'done', hasMore: false, available: true, complete: true }
+      ]);
+
+      // 2. session/resumeQueue: 跨用户拒绝、skill-pack owner 不匹配拒绝、本人匹配放行
+      const crossResume = await gateway.dispatchRpc('session/resumeQueue', { args: { request: { sessionId: 'bob-s1' } } }, signal, alicePeer);
+      assert.equal(crossResume.ok, false);
+      assert.equal(crossResume.error.code, 'session-not-found');
+      const mismatchResume = await gateway.dispatchRpc('session/resumeQueue', { args: { request: { sessionId: 'alice-s1' } } }, signal, alicePeer);
+      assert.equal(mismatchResume.ok, false);
+      assert.equal(mismatchResume.error.code, 'session-not-found');
+      const ownResume = await gateway.dispatchRpc('session/resumeQueue', { args: { request: { sessionId: 'bob-s1' } } }, signal, bobPeer);
+      assert.equal(ownResume.ok, true);
+      assert.equal(resumeQueueCalls, 1);
+
+      // 3. workspace/updateEnvironment & workspace/checkResources: 普通用户全拒；管理员 fail-closed + 目录范围校验
+      const ordUpdateEnv = await gateway.dispatchRpc('workspace/updateEnvironment', { args: { request: { environmentId: 'env-alice', resources: [{ kind: 'dir', path: aliceWs.path }] } } }, signal, alicePeer);
+      assert.equal(ordUpdateEnv.ok, false);
+      assert.equal(ordUpdateEnv.error.code, 'administrator-required');
+      const ordCheckRes = await gateway.dispatchRpc('workspace/checkResources', { args: { request: { resources: [] } } }, signal, alicePeer);
+      assert.equal(ordCheckRes.ok, false);
+      assert.equal(ordCheckRes.error.code, 'administrator-required');
+
+      const adminUnknownEnv = await gateway.dispatchRpc('workspace/updateEnvironment', { args: { request: { environmentId: 'env-unknown', resources: [{ kind: 'dir', path: adminWs.path }] } } }, signal, adminPeer);
+      assert.equal(adminUnknownEnv.ok, false);
+      assert.equal(adminUnknownEnv.error.code, 'workspace-write-forbidden');
+      const adminSharedEnv = await gateway.dispatchRpc('workspace/updateEnvironment', { args: { request: { environmentId: 'env-shared', resources: [{ kind: 'dir', path: adminWs.path }] } } }, signal, adminPeer);
+      assert.equal(adminSharedEnv.ok, false);
+      assert.equal(adminSharedEnv.error.code, 'workspace-write-forbidden');
+      const adminAliceEnv = await gateway.dispatchRpc('workspace/updateEnvironment', { args: { request: { environmentId: 'env-alice', resources: [{ kind: 'dir', path: adminWs.path }] } } }, signal, adminPeer);
+      assert.equal(adminAliceEnv.ok, false);
+      assert.equal(adminAliceEnv.error.code, 'workspace-write-forbidden');
+      const adminBadPath = await gateway.dispatchRpc('workspace/updateEnvironment', { args: { request: { environmentId: 'env-admin', resources: [{ kind: 'dir', path: sharedWs.path }] } } }, signal, adminPeer);
+      assert.equal(adminBadPath.ok, false);
+      assert.equal(adminBadPath.error.code, 'workspace-path-forbidden');
+      const adminAlicePath = await gateway.dispatchRpc('workspace/updateEnvironment', { args: { request: { environmentId: 'env-admin', resources: [{ kind: 'dir', path: aliceWs.path }] } } }, signal, adminPeer);
+      assert.equal(adminAlicePath.ok, false);
+      assert.equal(adminAlicePath.error.code, 'workspace-path-forbidden');
+      const adminOwnEnv = await gateway.dispatchRpc('workspace/updateEnvironment', { args: { request: { environmentId: 'env-admin', resources: [{ kind: 'dir', path: adminWs.path }] } } }, signal, adminPeer);
+      assert.equal(adminOwnEnv.ok, true);
+      assert.equal(updateEnvCalls, 1);
+      const adminCheckRes = await gateway.dispatchRpc('workspace/checkResources', { args: { request: { resources: [] } } }, signal, adminPeer);
+      assert.equal(adminCheckRes.ok, true);
+      assert.equal(checkResourcesCalls, 1);
+
+      // 4. workspace/archiveAllSessions: 禁止对共享/他人工作区批量归档，允许自有工作区并过滤响应 sessionIds
+      const ordArchiveShared = await gateway.dispatchRpc('workspace/archiveAllSessions', { args: { request: { workspaceId: sharedWs.workspaceId } } }, signal, alicePeer);
+      assert.equal(ordArchiveShared.ok, false);
+      assert.equal(ordArchiveShared.error.code, 'workspace-write-forbidden');
+      const ordArchiveOther = await gateway.dispatchRpc('workspace/archiveAllSessions', { args: { request: { workspaceId: adminWs.workspaceId } } }, signal, alicePeer);
+      assert.equal(ordArchiveOther.ok, false);
+      assert.equal(ordArchiveOther.error.code, 'workspace-write-forbidden');
+      const ordArchiveOwn = await gateway.dispatchRpc('workspace/archiveAllSessions', { args: { request: { workspaceId: aliceWs.workspaceId } } }, signal, alicePeer);
+      assert.equal(ordArchiveOwn.ok, true);
+      assert.deepEqual(ordArchiveOwn.value.archivedSessionIds, ['alice-s1']);
+      assert.deepEqual(ordArchiveOwn.value.newlyArchivedSessionIds, ['alice-s1']);
+      assert.equal(archiveAllCalls, 1);
+
+      // 5. workspace/follow: baseline.environments 过滤、新建工作区先 environment 后 upsert 顺序补发、他人帧丢弃
+      const aliceWsFrames: any[] = [];
+      for await (const frame of await gateway.openWireStream('workspace/follow', { args: {} }, undefined, alicePeer, signal)) {
+        aliceWsFrames.push(frame);
+      }
+      assert.deepEqual(
+        aliceWsFrames[0].value.environments.map((e: any) => e.environmentId).sort(),
+        ['env-alice', 'env-shared']
+      );
+      assert.deepEqual(
+        aliceWsFrames.slice(1).map((f) => ({ type: f.type, id: f.environment?.environmentId ?? f.workspace?.workspaceId ?? f.environmentId })),
+        [
+          { type: 'environment', id: 'env-alice-new' },
+          { type: 'upsert', id: 'ws-alice-new' },
+          { type: 'environment', id: 'env-alice' },
+          { type: 'environmentRemoved', id: 'env-alice' }
+        ]
+      );
+    } finally {
+      dispose();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('DSH 0.4 WorkspacePolicy 兼容无 .path 的 WorkspaceEntity getter 实体（通过 environments.mainDirectory 解析）', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ws-04-entity-'));
+  try {
+    const sharedPath = path.join(dir, 'shared');
+    const indepRoot = path.join(dir, 'users');
+    fs.mkdirSync(sharedPath);
+    const envDirs = new Map<string, string>();
+    const entities: any[] = [];
+    class MockWorkspaceEntity04 {
+      readonly id: string;
+      private readonly rec: { defaultEnvironmentId: string; title: string; sessionIds: string[]; createdAt: string; updatedAt: string };
+      constructor(id: string, envId: string, title: string, sessionIds: string[] = []) {
+        this.id = id;
+        this.rec = { defaultEnvironmentId: envId, title, sessionIds, createdAt: '2026-12-30T00:00:00.000Z', updatedAt: '2026-12-30T00:00:00.000Z' };
+      }
+      get defaultEnvironmentId() { return this.rec.defaultEnvironmentId; }
+      get title() { return this.rec.title; }
+      get sessionIds() { return this.rec.sessionIds; }
+      get createdAt() { return this.rec.createdAt; }
+      get updatedAt() { return this.rec.updatedAt; }
+    }
+    const registry04: any = {
+      environments: {
+        mainDirectory: (envId: string) => envDirs.get(envId)
+      },
+      async create(targetPath: string) {
+        const canonical = fs.realpathSync(targetPath);
+        const existing = entities.find((e) => envDirs.get(e.defaultEnvironmentId) === canonical);
+        if (existing) return existing;
+        const id = `ws-${entities.length + 1}`;
+        const envId = `env-${entities.length + 1}`;
+        envDirs.set(envId, canonical);
+        const entity = new MockWorkspaceEntity04(id, envId, path.basename(canonical));
+        entities.push(entity);
+        return entity;
+      },
+      list: () => entities
+    };
+
+    const policy = new WorkspacePolicy({
+      sharedWorkspacePath: sharedPath,
+      independentWorkspaceRoot: indepRoot,
+      independentSessionAccessPath: path.join(dir, 'independent.json'),
+      workspaceOwnerPath: path.join(dir, 'ws-owners.json')
+    });
+    await policy.attachRegistry(registry04);
+    entities[0].sessionIds.push('shared-s1');
+
+    const created = await policy.createIndependentWorkspace(principalFor(alice), 'proj1');
+    const listed = policy.listWorkspaces();
+    assert.equal(listed.length, 2);
+    assert.equal(listed[0].path, fs.realpathSync(sharedPath));
+    assert.equal(listed[0].defaultEnvironmentId, 'env-1');
+    assert.deepEqual([...policy.sharedSessionIds()], ['shared-s1']);
+    assert.equal(policy.kindOf(entities[0], principalFor(alice)), 'shared');
+    assert.equal(policy.kindOf(entities[1], principalFor(alice)), 'independent');
+    assert.equal(policy.kindOf(entities[1], principalFor(bob)), 'forbidden');
+    assert.equal(policy.canMutateWorkspace(created.workspace.id, principalFor(alice)), true);
+    assert.equal(policy.canMutateWorkspace(created.workspace.id, principalFor(bob)), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('DSH 0.4 普通用户增强权限：sessionSearch 源头查询收窄与 sessionStatus 未读状态租户隔离', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-auth-04-perms-'));
+  try {
+    const sharedPath = path.join(dir, 'shared');
+    const indepRoot = path.join(dir, 'independent');
+    fs.mkdirSync(sharedPath, { recursive: true });
+    fs.mkdirSync(indepRoot, { recursive: true });
+    const registry = new WorkspaceRegistryStub();
+    const sharedWs = await registry.create(fs.realpathSync(sharedPath));
+    const policy = new WorkspacePolicy({
+      sharedWorkspacePath: sharedPath,
+      independentWorkspaceRoot: indepRoot,
+      administratorUsers: ['tenant:admin-1'],
+      independentSessionAccessPath: path.join(dir, 'independent.json'),
+      workspaceOwnerPath: path.join(dir, 'ws-owners.json')
+    });
+    await policy.attachRegistry(registry);
+    const aliceWs = (await policy.createIndependentWorkspace(principalFor(alice), 'proj-a')).workspace;
+    const bobWs = (await policy.createIndependentWorkspace(principalFor(bob), 'proj-b')).workspace;
+
+    const scoper = new SessionScoper(path.join(dir, 'owners.json'));
+    scoper.bindOwner('alice-s1', principalFor(alice));
+    scoper.bindOwner('alice-s2', principalFor(alice));
+    scoper.bindOwner('bob-s1', principalFor(bob));
+    scoper.bindOwner('admin-s1', principalFor(admin1));
+    aliceWs.sessionIds.push('alice-s1');
+    sharedWs.sessionIds.push('alice-s2');
+    bobWs.sessionIds.push('bob-s1');
+    sharedWs.sessionIds.push('admin-s1');
+
+    // 1. patchSessionSearchAuthorization: 普通用户强制锁死 fields/origins/includeSessionIds，管理员透传
+    const recordedQueries: any[] = [];
+    const sessionSearch = {
+      async *stream(query: any) {
+        recordedQueries.push(query);
+        yield { type: 'done', hasMore: false, complete: true };
+      }
+    };
+    const disposeSearch = patchSessionSearchAuthorization(sessionSearch, scoper, policy);
+    try {
+      await runWithPrincipal(alice, async () => {
+        for await (const _ of sessionSearch.stream({ query: 'order' })) {}
+      });
+      assert.equal(recordedQueries.length, 1);
+      assert.deepEqual(recordedQueries[0].fields, ['title', 'prompt', 'response']);
+      assert.deepEqual(recordedQueries[0].origins, [null, 'rewind']);
+      assert.deepEqual([...recordedQueries[0].includeSessionIds].sort(), ['alice-s1', 'alice-s2']);
+
+      // archived-only 场景：与本人可读会话求交集
+      await runWithPrincipal(alice, async () => {
+        for await (const _ of sessionSearch.stream({ query: 'order', includeSessionIds: ['alice-s2', 'bob-s1'] })) {}
+      });
+      assert.equal(recordedQueries.length, 2);
+      assert.deepEqual(recordedQueries[1].includeSessionIds, ['alice-s2']);
+
+      // 交集为空或只请求禁用字段时直接短路，不触达底层索引
+      const emptyFrames: any[] = [];
+      await runWithPrincipal(alice, async () => {
+        for await (const frame of sessionSearch.stream({ query: 'order', fields: ['thinking', 'tool-call'] })) {
+          emptyFrames.push(frame);
+        }
+        for await (const frame of sessionSearch.stream({ query: 'order', includeSessionIds: ['bob-s1'] })) {
+          emptyFrames.push(frame);
+        }
+      });
+      assert.equal(recordedQueries.length, 2);
+      assert.deepEqual(emptyFrames, [
+        { type: 'done', hasMore: false, complete: true },
+        { type: 'done', hasMore: false, complete: true }
+      ]);
+
+      // 管理员查询原样透传
+      await runWithPrincipal(admin1, async () => {
+        for await (const _ of sessionSearch.stream({ query: 'order', fields: ['thinking'] })) {}
+      });
+      assert.equal(recordedQueries.length, 3);
+      assert.deepEqual(recordedQueries[2], { query: 'order', fields: ['thinking'] });
+    } finally {
+      disposeSearch();
+    }
+
+    // 2. sessionStatus/follow 与 sessionStatus/mark 租户隔离
+    let markCalls = 0;
+    const gateway: any = {
+      async dispatchRpc(endpoint: string) {
+        if (endpoint === 'sessionStatus/mark') {
+          markCalls++;
+          return { ok: true, value: undefined };
+        }
+        return { ok: true, value: {} };
+      },
+      async openWireStream(endpoint: string) {
+        if (endpoint === 'sessionStatus/follow') {
+          return (async function* () {
+            yield {
+              type: 'baseline',
+              items: [
+                { sessionId: 'alice-s1', completedTurn: 2, failed: false, readTurn: 1, manualUnread: false },
+                { sessionId: 'bob-s1', completedTurn: 3, failed: false, readTurn: 0, manualUnread: true },
+                { sessionId: 'admin-s1', completedTurn: 1, failed: false, readTurn: 0, manualUnread: false }
+              ]
+            };
+            yield { type: 'changed', state: { sessionId: 'bob-s1', completedTurn: 4, failed: false, readTurn: 0, manualUnread: true } };
+            yield { type: 'changed', state: { sessionId: 'alice-s2', completedTurn: 1, failed: false, readTurn: 0, manualUnread: false } };
+          })();
+        }
+        return (async function* () {})();
+      }
+    };
+    const disposeGateway = patchTypertGatewayAuthorization(gateway, scoper, policy);
+    try {
+      const signal = new AbortController().signal;
+      const alicePeer = makePeer(alice);
+      const adminPeer = makePeer(admin1);
+
+      const aliceStatusFrames: any[] = [];
+      for await (const frame of await gateway.openWireStream('sessionStatus/follow', { args: {} }, undefined, alicePeer, signal)) {
+        aliceStatusFrames.push(frame);
+      }
+      assert.deepEqual(aliceStatusFrames, [
+        { type: 'baseline', items: [{ sessionId: 'alice-s1', completedTurn: 2, failed: false, readTurn: 1, manualUnread: false }] },
+        { type: 'changed', state: { sessionId: 'alice-s2', completedTurn: 1, failed: false, readTurn: 0, manualUnread: false } }
+      ]);
+
+      const adminStatusFrames: any[] = [];
+      for await (const frame of await gateway.openWireStream('sessionStatus/follow', { args: {} }, undefined, adminPeer, signal)) {
+        adminStatusFrames.push(frame);
+      }
+      assert.deepEqual(adminStatusFrames, [
+        { type: 'baseline', items: [{ sessionId: 'admin-s1', completedTurn: 1, failed: false, readTurn: 0, manualUnread: false }] }
+      ]);
+
+      const ownMark = await gateway.dispatchRpc('sessionStatus/mark', { args: { sessionId: 'alice-s1', action: { type: 'unread' } } }, signal, alicePeer);
+      assert.equal(ownMark.ok, true);
+      assert.equal(markCalls, 1);
+
+      const crossMark = await gateway.dispatchRpc('sessionStatus/mark', { args: { sessionId: 'bob-s1', action: { type: 'unread' } } }, signal, alicePeer);
+      assert.equal(crossMark.ok, false);
+      assert.equal(crossMark.error.code, 'session-not-found');
+      assert.equal(markCalls, 1);
+
+      const unknownStatusMethod = await gateway.dispatchRpc('sessionStatus/resetAll', { args: {} }, signal, alicePeer);
+      assert.equal(unknownStatusMethod.ok, false);
+      assert.equal(unknownStatusMethod.error.code, 'administrator-required');
+    } finally {
+      disposeGateway();
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

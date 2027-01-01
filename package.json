@@ -1,6 +1,6 @@
 {
   "name": "dsh-enterprise-hub",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "DSH Enterprise Hub — Self-hosted multi-tenant enterprise AI platform plugin for DeepSeek Harness (DSH): Lark/Feishu OAuth, org RBAC, Docker sandboxes, per-user encrypted credentials, gated MCP & HTTP Chat API · 企业级多租户 AI 中台插件",
   "keywords": [
     "deepseek-harness",
@@ -56,7 +56,8 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.0.0",
+    "dsh": ">=0.3.0-rc.1 <0.5.0-0"
   },
   "scripts": {
     "prepare": "npm run build",

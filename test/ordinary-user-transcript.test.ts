@@ -145,6 +145,10 @@ test('普通用户 0.2.2 安全投影保留 modelSelection、inbox、userQuestio
     },
     goal: { objective: '内部目标' },
     todos: [],
+    turnOutline: [
+      { turn: 1, seq: 3, prompt: '查一下规则', response: '规则如下', secret: 'drop' },
+      null
+    ],
     tokenUsage: { uncachedInputTokens: 1200, outputTokens: 350, cacheReadTokens: 8000, cacheWriteTokens: 0 },
     sessionStats: { turns: 2, steps: 5, llmMs: 4200, toolMs: 900, ttftMs: 600, ttftSteps: 2, decodeMs: 2500, decodeTokens: 350 },
     contextPressure: { pressureTokens: 9200, projectedTokens: 9500, contextWindow: 1048576 },
@@ -160,8 +164,10 @@ test('普通用户 0.2.2 安全投影保留 modelSelection、inbox、userQuestio
     'sessionStats',
     'title',
     'tokenUsage',
+    'turnOutline',
     'userQuestions'
   ]);
+  assert.deepEqual(filtered.turnOutline, [{ turn: 1, seq: 3, prompt: '查一下规则', response: '规则如下' }]);
   assert.deepEqual(filtered.tokenUsage, { uncachedInputTokens: 1200, outputTokens: 350, cacheReadTokens: 8000, cacheWriteTokens: 0 });
   assert.deepEqual(filtered.sessionStats, { turns: 2, steps: 5, llmMs: 4200, toolMs: 900, ttftMs: 600, ttftSteps: 2, decodeMs: 2500, decodeTokens: 350 });
   assert.deepEqual(filtered.contextPressure, { pressureTokens: 9200, projectedTokens: 9500, contextWindow: 1048576 });

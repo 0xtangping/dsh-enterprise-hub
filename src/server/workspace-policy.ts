@@ -304,9 +304,44 @@ export class WorkspacePolicy {
     this.saveMap(this.workspaceOwnerPath, this.workspaceOwners);
   }
 
+  public resolveWorkspacePath(workspace: WorkspaceLike | undefined): string | undefined {
+    if (!workspace || typeof workspace !== 'object') return undefined;
+    if (typeof workspace.path === 'string') {
+      const trimmed = workspace.path.trim();
+      if (trimmed) return trimmed;
+    }
+    const envId = workspace.defaultEnvironmentId;
+    if (typeof envId === 'string' && envId.trim() && typeof this.workspaceRegistry?.environments?.mainDirectory === 'function') {
+      const dir = this.workspaceRegistry.environments.mainDirectory(envId);
+      if (typeof dir === 'string' && dir.trim()) return dir.trim();
+    }
+    return undefined;
+  }
+
   public listWorkspaces(): WorkspaceLike[] {
     const workspaces = this.workspaceRegistry?.list?.();
-    return Array.isArray(workspaces) ? workspaces : [];
+    if (!Array.isArray(workspaces)) return [];
+    const result: WorkspaceLike[] = [];
+    for (const workspace of workspaces) {
+      if (!workspace || typeof workspace !== 'object') continue;
+      if (typeof workspace.path === 'string' && workspace.path.trim()) {
+        result.push(workspace);
+        continue;
+      }
+      const resolvedPath = this.resolveWorkspacePath(workspace);
+      if (!resolvedPath) continue;
+      result.push({
+        id: workspace.id,
+        workspaceId: workspaceId(workspace),
+        defaultEnvironmentId: workspace.defaultEnvironmentId,
+        path: resolvedPath,
+        title: workspace.title,
+        sessionIds: workspace.sessionIds,
+        createdAt: workspace.createdAt,
+        updatedAt: workspace.updatedAt
+      });
+    }
+    return result;
   }
 
   public findWorkspace(id: unknown): WorkspaceLike | undefined {
@@ -332,7 +367,9 @@ export class WorkspacePolicy {
   public administratorSessionIds(principal: LarkPrincipal): Set<string> { return this.sessionIdsByKind('administrator', principal); }
 
   public kindOf(workspace: WorkspaceLike, principal: LarkPrincipal): WorkspaceKind {
-    const resolvedPath = path.resolve(workspace.path);
+    const rawPath = this.resolveWorkspacePath(workspace);
+    if (!rawPath) return 'forbidden';
+    const resolvedPath = path.resolve(rawPath);
     if (resolvedPath === this.sharedWorkspacePath) return 'shared';
     if (this.isAdministrator(principal) && this.administratorWorkspacePathSet.has(resolvedPath)) return 'administrator';
     const id = workspaceId(workspace);

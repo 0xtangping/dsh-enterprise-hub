@@ -68,6 +68,15 @@ export class SessionScoper {
   public filterSessionIds(sessionIds: string[], principal?: LarkPrincipal): string[] {
     return sessionIds.filter((sessionId) => this.isOwnedBy(sessionId, principal));
   }
+
+  public listSessionIds(principal?: LarkPrincipal): string[] {
+    if (!principal) return [];
+    const owned: string[] = [];
+    for (const [sessionId, owner] of this.sessionOwners) {
+      if (owner === principal.key) owned.push(sessionId);
+    }
+    return owned;
+  }
 }
 
 export const sessionScoper = new SessionScoper();

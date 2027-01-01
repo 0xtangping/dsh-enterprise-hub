@@ -124,8 +124,9 @@ window.__ModuleLoader__.load({
     ]);
     const ORDINARY_LIST_SLOT_ALLOWLISTS = new Map([
       ['sidebar.footer.action', new Set(['lark-workspace-upload', 'api-quota', 'api-quota-status', 'lark-personal-info', 'lark-role-controller', 'lark-skill-packs-controller'])],
+      ['sidebar.workspaces.header.action', new Set(['lark-workspace-upload'])],
       ['sidebar.workspaces.session.row.action', new Set(['archive', 'pin'])],
-      ['shell.overlay', new Set(['context-menu', 'file-drag.feedback', 'workspace.session-rename', 'workspace.session-archive', 'workspace.row-toast', 'chat.quota-notice'])],
+      ['shell.overlay', new Set(['context-menu', 'file-drag.feedback', 'workspace.session-rename', 'workspace.session-archive', 'workspace.row-toast', 'chat.quota-notice', 'shortcuts'])],
       ['conversation.session.header.actions', new Set()],
       ['conversation.session.header.utilities', new Set()],
       ['conversation.view', new Set(['chat', 'trajectory'])],
@@ -166,7 +167,7 @@ window.__ModuleLoader__.load({
       '.dsh-tenant-sidebar-brand-mark{display:inline-flex;align-items:center;justify-content:center;color:#0c73ed} .dsh-tenant-sidebar-brand-mark svg{display:block;width:24px;height:24px} .dsh-tenant-sidebar-brand-name{color:#0c73ed;font-size:16px;font-weight:700;line-height:20px;letter-spacing:.01em;white-space:nowrap}',
       '[data-dsh-default-workspace=true]{display:flex!important;align-items:center!important;box-sizing:border-box!important;width:100%!important;min-width:0!important;border-left:3px solid #0c73ed!important;background:color-mix(in srgb,#0c73ed 10%,transparent)!important;white-space:nowrap!important}',
       '[data-dsh-default-workspace=true]::after{content:"共享";align-self:center;flex:none;margin-left:auto;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,#0c73ed 14%,transparent);color:#0c73ed;font-size:10px;line-height:16px;white-space:nowrap}',
-      '.dsh-upload-trigger{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:50%;padding:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer} .dsh-upload-trigger[data-wide=true]{width:100%;height:34px;justify-content:flex-start;gap:8px;padding:6px 10px;border-radius:12px;color:inherit;font-size:14px}',
+      '.dsh-upload-trigger{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:50%;padding:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer} .dsh-upload-trigger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)} .dsh-upload-trigger[data-header-slot=true]{width:28px;height:28px} .dsh-upload-trigger[data-wide=true]{width:100%;height:34px;justify-content:flex-start;gap:8px;padding:6px 10px;border-radius:12px;color:inherit;font-size:14px}',
       '.dsh-upload-header-slot{display:inline-flex;flex:none;align-items:center;justify-content:center;width:28px;height:28px;margin-left:auto}\n.dsh-upload-header-slot+div{margin-left:0!important}',
       '.dsh-upload-header-slot .dsh-upload-trigger{width:28px;height:28px} .dsh-upload-form,.dsh-workspace-form{display:grid;gap:12px} .dsh-upload-label{display:grid;gap:6px;color:var(--dsw-alias-label-secondary);font-size:12px} .dsh-upload-select,.dsh-upload-file{width:100%;min-height:38px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:8px 10px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit} .dsh-upload-quota{font-size:12px;color:var(--dsw-alias-label-secondary)}',
       '.dsh-skill-packs{display:grid;gap:8px;width:100%;box-sizing:border-box;margin:10px 0 14px;padding:0;border:0;background:transparent}',
@@ -2312,7 +2313,8 @@ window.__ModuleLoader__.load({
       };
     }
 
-    function UploadWorkspaceAction({ useWorkspaces }) {
+    function UploadWorkspaceAction({ useWorkspaces, inline = false, useHeaderSlotActive }) {
+      const headerSlotActive = !inline && useHeaderSlotActive ? useHeaderSlotActive() : false;
       const workspaces = useWorkspaces ? useWorkspaces((state) => state?.items || []) : [];
       const [profile, setProfile] = React.useState(window.__DSH_LARK_PROFILE__ || null);
       const [open, setOpen] = React.useState(false);
@@ -2323,6 +2325,10 @@ window.__ModuleLoader__.load({
       const [message, setMessage] = React.useState(null);
       React.useEffect(() => { loadProfile().then(setProfile).catch(() => {}); }, []);
       React.useEffect(() => {
+        if (inline || headerSlotActive) {
+          setHeaderMount(null);
+          return undefined;
+        }
         const mount = document.createElement('span');
         mount.className = 'dsh-upload-header-slot';
         const attach = () => {
@@ -2347,7 +2353,7 @@ window.__ModuleLoader__.load({
           observer.disconnect();
           mount.remove?.();
         };
-      }, []);
+      }, [inline, headerSlotActive]);
       const policy = profile?.workspacePolicy;
       const administrator = profile?.role === 'administrator';
       const eligible = workspaces.filter((workspace) =>
@@ -2435,10 +2441,12 @@ window.__ModuleLoader__.load({
 
       const trigger = h('button', {
           type: 'button', className: 'dsh-upload-trigger',
+          'data-header-slot': inline ? 'true' : undefined,
           title: '上传文件到独立工作区', 'aria-label': '上传文件到独立工作区', onClick: () => { setMessage(null); setOpen(true); }
         }, uploadIcon());
+      if (!inline && headerSlotActive) return null;
       return h(React.Fragment, null,
-        headerMount && ReactDOM.createPortal(trigger, headerMount),
+        inline ? trigger : (headerMount && ReactDOM.createPortal(trigger, headerMount)),
         modal
       );
     }
@@ -3188,10 +3196,36 @@ function EmptyRestrictedFeature() {
       const usePanelInfo = createStoreHook(ctx.layout?.panelInfo, { activePanelId: null });
       const selectPanel = (id) => ctx.layout?.selectPanel?.(id);
       const closeRightbar = () => ctx.layout?.closeRightbar?.();
-      const BoundUploadWorkspaceAction = (props) => h(UploadWorkspaceAction, { useWorkspaces, ...props });
+      let headerUploadSlotActive = false;
+      const headerUploadSlotListeners = new Set();
+      const setHeaderUploadSlotActive = (next) => {
+        if (headerUploadSlotActive === next) return;
+        headerUploadSlotActive = next;
+        for (const listener of headerUploadSlotListeners) listener();
+      };
+      const useHeaderSlotActive = createStoreHook({
+        getSnapshot: () => headerUploadSlotActive,
+        subscribe: (listener) => {
+          headerUploadSlotListeners.add(listener);
+          return () => headerUploadSlotListeners.delete(listener);
+        }
+      }, false);
+      const BoundHeaderUploadWorkspaceAction = (props) => h(UploadWorkspaceAction, { useWorkspaces, inline: true, ...props });
+      const BoundUploadWorkspaceAction = (props) => h(UploadWorkspaceAction, { useWorkspaces, useHeaderSlotActive, ...props });
       const BoundRoleUiController = (props) => h(RoleUiController, { useSessions, useWorkspaces, usePanelInfo, selectPanel, closeRightbar, ...props });
       const BoundSkillPackPortalController = (props) => h(SkillPackPortalController, { useSessions, usePanelInfo, ...props });
 
+      ctx.slots.inject('sidebar.workspaces.header.action', () => {
+        setHeaderUploadSlotActive(true);
+        const dispose = ctx.slots.register(
+          { name: 'sidebar.workspaces.header.action', id: 'lark-workspace-upload', order: 10 },
+          BoundHeaderUploadWorkspaceAction
+        );
+        return () => {
+          dispose?.();
+          setHeaderUploadSlotActive(false);
+        };
+      });
       ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register(
         { name: 'sidebar.brand.mark', priority: -100 }, TenantSidebarBrandMark
       ));

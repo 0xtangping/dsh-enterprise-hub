@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import path from 'node:path';
 import type { LarkPrincipal } from '../types.ts';
 import type { AccessPolicy } from './access-policy.ts';
 import { currentPrincipal, principalFromPeer, runWithPrincipal } from './auth-context.ts';
@@ -17,7 +18,10 @@ import {
 } from './ordinary-user-transcript.ts';
 
 const WRAPPED = Symbol('dsh-lark-gateway-wrapped');
+const SEARCH_WRAPPED = Symbol('dsh-lark-session-search-wrapped');
 const modelPreferenceWriteSuppression = new AsyncLocalStorage<boolean>();
+
+const ORDINARY_SAFE_SEARCH_FIELDS = new Set<unknown>(['title', 'prompt', 'response']);
 
 /**
  * Ordinary user allowed Typert namespaces (Default Deny for all other host/admin namespaces).
@@ -25,6 +29,7 @@ const modelPreferenceWriteSuppression = new AsyncLocalStorage<boolean>();
 const ORDINARY_ALLOWED_NAMESPACES = new Set([
   'remoteAccess',
   'session',
+  'sessionStatus',
   'models',
   'workspace',
   'llm',
@@ -316,6 +321,17 @@ function filterWorkspaceValue(
       });
     }
   }
+  if (Array.isArray(value.environments)) {
+    const visibleEnvIds = new Set<string>();
+    for (const workspace of Array.isArray(next.items) ? next.items : []) {
+      if (typeof workspace?.defaultEnvironmentId === 'string' && workspace.defaultEnvironmentId) {
+        visibleEnvIds.add(workspace.defaultEnvironmentId);
+      }
+    }
+    next.environments = value.environments.filter(
+      (env: any) => typeof env?.environmentId === 'string' && visibleEnvIds.has(env.environmentId)
+    );
+  }
   if (Array.isArray(value.archivedSessionIds)) {
     next.archivedSessionIds = value.archivedSessionIds.filter((id: string) => isReadable(id));
   }
@@ -382,6 +398,10 @@ function extractScopedSessionCheck(
     const id = req?.sessionId ?? args?.sessionId;
     return { access: method === 'list' ? 'read' : 'conversation', ids: [id] };
   }
+  if (namespace === 'sessionStatus' && method === 'mark') {
+    const id = args?.sessionId ?? req?.sessionId;
+    return { access: 'metadata', ids: [id] };
+  }
   return undefined;
 }
 
@@ -405,6 +425,9 @@ function checkOrdinaryNamespacePolicy(
   if (namespace === 'session' && (method === 'openWorkspacePath' || method === 'workspacePathApplications')) {
     return { code: 'administrator-required', message: 'Opening host applications is administrator-only' };
   }
+  if (namespace === 'sessionStatus' && method !== 'follow' && method !== 'mark') {
+    return { code: 'administrator-required', message: `Endpoint "${endpoint}" is administrator-only` };
+  }
   if (namespace === 'llm' && method === 'discoverModels') {
     return { code: 'administrator-required', message: 'Model discovery is administrator-only' };
   }
@@ -413,6 +436,9 @@ function checkOrdinaryNamespacePolicy(
   }
   if (namespace === 'workspace' && method === 'initializeDefault') {
     return { code: 'workspace-shared-readonly', message: 'Default workspace initialization is unavailable for ordinary users' };
+  }
+  if (namespace === 'workspace' && (method === 'updateEnvironment' || method === 'checkResources')) {
+    return { code: 'administrator-required', message: `Endpoint "${endpoint}" is administrator-only` };
   }
   return undefined;
 }
@@ -919,10 +945,12 @@ export function patchTypertGatewayAuthorization(
         return await originalDispatchRpc.call(this, endpoint, payload, signal, peer);
       }
 
-      if (endpoint === 'session/cancel' || endpoint === 'session/updateQueue') {
+      if (endpoint === 'session/cancel' || endpoint === 'session/updateQueue' || endpoint === 'session/resumeQueue') {
         const sessionId = req?.sessionId;
         if (!(await canAccessSession('conversation', sessionId, principal, signal))) return sessionNotFound(String(sessionId ?? ''));
-        if (endpoint === 'session/updateQueue' && isPackOwnerMismatch(sessionId)) return sessionNotFound(String(sessionId ?? ''));
+        if ((endpoint === 'session/updateQueue' || endpoint === 'session/resumeQueue') && isPackOwnerMismatch(sessionId)) {
+          return sessionNotFound(String(sessionId ?? ''));
+        }
         return await originalDispatchRpc.call(this, endpoint, payload, signal, peer);
       }
 
@@ -999,6 +1027,72 @@ export function patchTypertGatewayAuthorization(
       if (endpoint === 'workspace/insertBefore') {
         if (workspacePolicy) return gatewayErr('workspace-order-readonly', 'Global workspace order is read-only for Lark users');
         return gatewayErr('workspace-shared-readonly', 'Shared workspace topology is read-only for authenticated users');
+      }
+
+      if (endpoint === 'workspace/updateEnvironment') {
+        if (!workspacePolicy) return gatewayErr('workspace-shared-readonly', 'Shared workspace topology is read-only for authenticated users');
+        const envId = req?.environmentId;
+        const ownerWorkspace = typeof envId === 'string'
+          ? workspacePolicy.listWorkspaces().find((ws: any) => ws?.defaultEnvironmentId === envId)
+          : undefined;
+        if (!ownerWorkspace || !workspacePolicy.canMutateWorkspace(ownerWorkspace.workspaceId ?? ownerWorkspace.id, principal)) {
+          return gatewayErr('workspace-write-forbidden', 'Workspace environment is not writable for this Lark user');
+        }
+        if (!Array.isArray(req?.resources) || req.resources.length === 0) {
+          return gatewayErr('workspace-path-forbidden', 'Environment resources must contain at least one allowed directory');
+        }
+        const normalizedResources: any[] = [];
+        for (const resource of req.resources) {
+          if (!resource || typeof resource !== 'object' || resource.kind !== 'dir' || typeof resource.path !== 'string') {
+            return gatewayErr('workspace-path-forbidden', 'Environment resource must be a valid directory');
+          }
+          const canonical = await workspacePolicy.canonicalCreatableWorkspacePath(resource.path, principal);
+          if (!canonical || workspacePolicy.isSharedWorkspacePath(canonical)) {
+            return gatewayErr('workspace-path-forbidden', 'Environment directory is outside allowed workspace paths');
+          }
+          const conflict = workspacePolicy.listWorkspaces().some((ws: any) => {
+            const wsPath = path.resolve(ws.path);
+            const wsKind = workspacePolicy.kindOf(ws, principal);
+            if (wsKind !== 'forbidden' && wsKind !== 'shared') return false;
+            return wsPath === canonical
+              || canonical.startsWith(`${wsPath}${path.sep}`)
+              || wsPath.startsWith(`${canonical}${path.sep}`);
+          });
+          if (conflict) {
+            return gatewayErr('workspace-write-forbidden', 'Environment directory overlaps a protected workspace');
+          }
+          normalizedResources.push({ ...resource, path: canonical });
+        }
+        const nextPayload = replaceRequestObject(payload, { ...req, resources: normalizedResources });
+        return await originalDispatchRpc.call(this, endpoint, nextPayload, signal, peer);
+      }
+
+      if (endpoint === 'workspace/archiveAllSessions') {
+        if (!workspacePolicy) return gatewayErr('workspace-shared-readonly', 'Shared workspace topology is read-only for authenticated users');
+        if (!workspacePolicy.canMutateWorkspace(req?.workspaceId, principal)) {
+          return gatewayErr('workspace-write-forbidden', 'Workspace is not writable for this Lark user');
+        }
+        const response = await originalDispatchRpc.call(this, endpoint, payload, signal, peer);
+        if (response?.ok && response.value) {
+          const val = { ...response.value };
+          const filterIds = (ids: any) => Array.isArray(ids) ? ids.filter((id: string) => canReadSession(id, principal, scoper, workspacePolicy)) : ids;
+          if (val.archivedSessionIds) val.archivedSessionIds = filterIds(val.archivedSessionIds);
+          if (val.newlyArchivedSessionIds) val.newlyArchivedSessionIds = filterIds(val.newlyArchivedSessionIds);
+          return { ...response, value: val };
+        }
+        if (response && !response.ok && Array.isArray(response.error?.details?.sessions)) {
+          return {
+            ...response,
+            error: {
+              ...response.error,
+              details: {
+                ...response.error.details,
+                sessions: response.error.details.sessions.filter((entry: any) => canReadSession(entry?.sessionId, principal, scoper, workspacePolicy))
+              }
+            }
+          };
+        }
+        return response;
       }
 
       if (
@@ -1158,12 +1252,74 @@ export function patchTypertGatewayAuthorization(
         })();
       }
 
+      const canReadListedSession = async (
+        sessionId: unknown,
+        isReadable: (id: unknown) => boolean
+      ): Promise<boolean> => {
+        if (typeof sessionId !== 'string' || !sessionId) return false;
+        if (ordinary) return isReadable(sessionId) && (await resolveDirectSubagentParent(sessionId, signal)) === null;
+        return isReadable(sessionId) || await hasMatchingAncestor(
+          sessionId,
+          (ancestorId) => isReadable(ancestorId),
+          signal
+        );
+      };
+
+      if (endpoint === 'session/searchStream') {
+        const source = await originalOpenWireStream.call(this, endpoint, payload, uplink, peer, signal, control, uplinkWindow);
+        const isReadable = buildSessionReadMatcher(principal, scoper, workspacePolicy);
+        return (async function* () {
+          for await (const frame of source) {
+            if (!frame || typeof frame !== 'object') continue;
+            if (frame.type === 'matches' && Array.isArray(frame.items)) {
+              const visible: any[] = [];
+              for (const item of frame.items) {
+                if (ordinary && !ORDINARY_SAFE_SEARCH_FIELDS.has(item?.field)) continue;
+                if (await canReadListedSession(item?.sessionId, isReadable)) visible.push(item);
+              }
+              if (visible.length > 0) yield { ...frame, items: visible };
+            } else {
+              yield frame;
+            }
+          }
+        })();
+      }
+
+      if (endpoint === 'sessionStatus/follow') {
+        const source = await originalOpenWireStream.call(this, endpoint, payload, uplink, peer, signal, control, uplinkWindow);
+        return (async function* () {
+          for await (const frame of source) {
+            if (!frame || typeof frame !== 'object') continue;
+            if (frame.type === 'baseline' && Array.isArray(frame.items)) {
+              const isReadable = buildSessionReadMatcher(principal, scoper, workspacePolicy);
+              const visible: any[] = [];
+              for (const item of frame.items) {
+                if (await canReadListedSession(item?.sessionId, isReadable)) visible.push(item);
+              }
+              yield { ...frame, items: visible };
+            } else if (frame.type === 'changed') {
+              if (await canAccessSession('read', frame.state?.sessionId, principal, signal)) yield frame;
+            }
+          }
+        })();
+      }
+
       if (endpoint === 'workspace/follow') {
         const source = await originalOpenWireStream.call(this, endpoint, payload, uplink, peer, signal, control, uplinkWindow);
         const visibleWorkspaceIds = new Set<string>();
+        const workspaceEnvIds = new Map<string, string>();
+        const deliveredEnvironmentIds = new Set<string>();
+        const pendingEnvs = new Map<string, any>();
         let sharedWorkspaceId: string | undefined;
         const workspaceIdOf = (ws: any): string | undefined =>
           typeof ws?.workspaceId === 'string' ? ws.workspaceId : (typeof ws?.id === 'string' ? ws.id : undefined);
+        const isVisibleEnvironmentId = (envId: unknown): envId is string => {
+          if (typeof envId !== 'string' || !envId) return false;
+          for (const id of workspaceEnvIds.values()) {
+            if (id === envId) return true;
+          }
+          return false;
+        };
         const pinSharedFirst = (ids: string[]): string[] => {
           if (!sharedWorkspaceId || !ids.includes(sharedWorkspaceId)) return ids;
           return [sharedWorkspaceId, ...ids.filter((id) => id !== sharedWorkspaceId)];
@@ -1173,6 +1329,24 @@ export function patchTypertGatewayAuthorization(
             if (!frame || typeof frame !== 'object') continue;
             if (frame.type === 'baseline' || frame.type === 'replace') {
               const filteredValue = filterWorkspaceValue(frame.value, principal, scoper, workspacePolicy, visibleWorkspaceIds);
+              workspaceEnvIds.clear();
+              deliveredEnvironmentIds.clear();
+              pendingEnvs.clear();
+              if (Array.isArray(filteredValue?.items)) {
+                for (const ws of filteredValue.items) {
+                  const id = workspaceIdOf(ws);
+                  if (id && typeof ws?.defaultEnvironmentId === 'string' && ws.defaultEnvironmentId) {
+                    workspaceEnvIds.set(id, ws.defaultEnvironmentId);
+                  }
+                }
+              }
+              if (Array.isArray(filteredValue?.environments)) {
+                for (const env of filteredValue.environments) {
+                  if (typeof env?.environmentId === 'string' && env.environmentId) {
+                    deliveredEnvironmentIds.add(env.environmentId);
+                  }
+                }
+              }
               if (workspacePolicy && Array.isArray(filteredValue?.items)) {
                 const sharedItem = filteredValue.items.find((ws: any) => workspacePolicy.kindOf(ws, principal) === 'shared');
                 sharedWorkspaceId = workspaceIdOf(sharedItem);
@@ -1184,8 +1358,23 @@ export function patchTypertGatewayAuthorization(
               const candidate = Array.isArray(frame.workspace.sessionIds) ? frame.workspace : { ...frame.workspace, sessionIds: [] };
               const filtered = filterVisibleWorkspace(candidate, principal, scoper, workspacePolicy, visibleWorkspaceIds);
               if (!filtered) {
+                if (typeof id === 'string') workspaceEnvIds.delete(id);
+                if (typeof candidate.defaultEnvironmentId === 'string') pendingEnvs.delete(candidate.defaultEnvironmentId);
                 if (wasVisible) yield { type: 'remove', workspaceId: id };
                 continue;
+              }
+              if (typeof id === 'string') {
+                if (typeof filtered.defaultEnvironmentId === 'string' && filtered.defaultEnvironmentId) {
+                  workspaceEnvIds.set(id, filtered.defaultEnvironmentId);
+                  const buffered = pendingEnvs.get(filtered.defaultEnvironmentId);
+                  if (buffered) {
+                    pendingEnvs.delete(filtered.defaultEnvironmentId);
+                    deliveredEnvironmentIds.add(filtered.defaultEnvironmentId);
+                    yield buffered;
+                  }
+                } else {
+                  workspaceEnvIds.delete(id);
+                }
               }
               if (workspacePolicy && workspacePolicy.kindOf(filtered, principal) === 'shared') {
                 sharedWorkspaceId = id;
@@ -1193,6 +1382,7 @@ export function patchTypertGatewayAuthorization(
               yield { ...frame, workspace: filtered };
             } else if (frame.type === 'remove') {
               if (typeof frame.workspaceId === 'string' && visibleWorkspaceIds.delete(frame.workspaceId)) {
+                workspaceEnvIds.delete(frame.workspaceId);
                 if (frame.workspaceId === sharedWorkspaceId) sharedWorkspaceId = undefined;
                 yield frame;
               }
@@ -1203,6 +1393,25 @@ export function patchTypertGatewayAuthorization(
               yield { ...frame, archivedSessionIds: frame.archivedSessionIds.filter((id: string) => canReadSession(id, principal, scoper, workspacePolicy)) };
             } else if (frame.type === 'pinned' && Array.isArray(frame.pinnedSessionIds)) {
               yield { ...frame, pinnedSessionIds: frame.pinnedSessionIds.filter((id: string) => canReadSession(id, principal, scoper, workspacePolicy)) };
+            } else if (frame.type === 'environment' && frame.environment) {
+              const envId = frame.environment.environmentId;
+              if (isVisibleEnvironmentId(envId)) {
+                deliveredEnvironmentIds.add(envId);
+                yield frame;
+              } else if (typeof envId === 'string' && envId) {
+                if (pendingEnvs.size >= 64 && !pendingEnvs.has(envId)) {
+                  const oldest = pendingEnvs.keys().next().value;
+                  if (oldest !== undefined) pendingEnvs.delete(oldest);
+                }
+                pendingEnvs.set(envId, frame);
+              }
+            } else if (frame.type === 'environmentRemoved') {
+              if (typeof frame.environmentId === 'string') {
+                pendingEnvs.delete(frame.environmentId);
+                if (deliveredEnvironmentIds.delete(frame.environmentId) || isVisibleEnvironmentId(frame.environmentId)) {
+                  yield frame;
+                }
+              }
             }
           }
         })();
@@ -1346,5 +1555,64 @@ export function patchTypertGatewayAuthorization(
   return () => {
     for (const restore of restorers.reverse()) restore();
     delete gateway[WRAPPED];
+  };
+}
+
+/**
+ * 约束 DSH 0.4 `sessionSearch.stream` 在普通用户上下文下的查询范围：
+ * 强制锁定可检索字段为 `title` / `prompt` / `response`、排除 subagent，
+ * 并将 `includeSessionIds` 收窄到当前用户可读会话集合，避免思考/工具命中抢占摘要或跨租户分页饿死。
+ *
+ * @param sessionSearch DSH 0.4 `ctx.sessionSearch` 服务实例
+ * @param scoper 会话归属映射
+ * @param workspacePolicy 多租户工作区策略
+ * @return 还原原始 `stream` 方法的清理函数
+ */
+export function patchSessionSearchAuthorization(
+  sessionSearch: any,
+  scoper: SessionScoper = sessionScoper,
+  workspacePolicy?: WorkspacePolicy
+): () => void {
+  const raw = sessionSearch?.[Symbol.for('cordis.original')] ?? sessionSearch;
+  if (!raw || typeof raw.stream !== 'function' || raw[SEARCH_WRAPPED]) return () => {};
+  const hadOwn = Object.hasOwn(raw, 'stream');
+  const originalStream = raw.stream;
+  const wrappedStream = function (this: any, query: any, options?: any) {
+    const principal = currentPrincipal();
+    if (!principal || !isOrdinaryUser(principal, workspacePolicy)) {
+      return originalStream.call(this, query, options);
+    }
+    const emptyDone = () => (async function* () {
+      yield { type: 'done', hasMore: false, complete: true };
+    })();
+    const nextFields = Array.isArray(query?.fields)
+      ? query.fields.filter((field: unknown) => ORDINARY_SAFE_SEARCH_FIELDS.has(field))
+      : [...ORDINARY_SAFE_SEARCH_FIELDS];
+    if (nextFields.length === 0) return emptyDone();
+    const nextOrigins = Array.isArray(query?.origins)
+      ? query.origins.filter((origin: unknown) => origin !== 'subagent')
+      : [null, 'rewind'];
+    if (nextOrigins.length === 0) return emptyDone();
+    const isReadable = buildSessionReadMatcher(principal, scoper, workspacePolicy);
+    const allowedIds = new Set(scoper.listSessionIds(principal).filter((sid) => isReadable(sid)));
+    const nextInclude = Array.isArray(query?.includeSessionIds)
+      ? query.includeSessionIds.filter((sid: unknown) => typeof sid === 'string' && allowedIds.has(sid))
+      : [...allowedIds];
+    if (nextInclude.length === 0) return emptyDone();
+    return originalStream.call(this, {
+      ...query,
+      fields: nextFields,
+      origins: nextOrigins,
+      includeSessionIds: nextInclude
+    }, options);
+  };
+  raw[SEARCH_WRAPPED] = true;
+  raw.stream = wrappedStream;
+  return () => {
+    if (raw.stream === wrappedStream) {
+      if (hadOwn) raw.stream = originalStream;
+      else delete raw.stream;
+    }
+    delete raw[SEARCH_WRAPPED];
   };
 }

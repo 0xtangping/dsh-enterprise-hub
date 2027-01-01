@@ -830,3 +830,14 @@ test('个人设置支持按配置启用工作流管理页签，并动态生成�
   assert.equal(promptWithoutAuthor.includes('--author'), false);
   assert.equal(promptWithoutAuthor.includes("--code-dir '~/code/acme-dev'"), true);
 });
+
+test('DSH 0.4 兼容：上传按钮注册官方插槽 sidebar.workspaces.header.action（保留 0.3 回退），普通用户放行该插槽且拦截 workspace.edit-project，cordis.patch.yml 禁用官方遥测', () => {
+  const patchText = fs.readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
+  assert.match(patchText, /- id:\s*desktop-product-telemetry\s*\n\s*disabled:\s*true/);
+  assert.match(patchText, /- id:\s*product-analytics\s*\n\s*disabled:\s*true/);
+
+  assert.match(CLIENT_SOURCE, /\['sidebar\.workspaces\.header\.action',\s*new Set\(\['lark-workspace-upload'\]\)\]/);
+  assert.match(CLIENT_SOURCE, /\['shell\.overlay',\s*new Set\(\[[^\]]*'shortcuts'[^\]]*\]\)\]/);
+  assert.match(CLIENT_SOURCE, /ctx\.slots\.inject\('sidebar\.workspaces\.header\.action',/);
+  assert.equal(CLIENT_SOURCE.includes('workspace.edit-project'), false);
+});

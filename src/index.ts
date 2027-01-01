@@ -29,7 +29,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installOwnerPropagation, installWebAuthentication, revokePrincipalConnections } from './server/api-authorization.ts';
 import { currentPrincipal, runWithPrincipal } from './server/auth-context.ts';
-import { patchTypertGatewayAuthorization } from './server/gateway-authorization.ts';
+import { patchSessionSearchAuthorization, patchTypertGatewayAuthorization } from './server/gateway-authorization.ts';
 import { registerAuthRoutes, type ExtraCredentialRouteBinding, type ManagedConfigController } from './server/routes.ts';
 import {
   defaultHostSkillsDir,
@@ -448,7 +448,7 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
         {
           ctx: innerCtx,
           connection: innerCtx.connection,
-          authentication: innerCtx['connection.authentication'] ?? innerCtx.connection?.authentication,
+          authentication: innerCtx['connection:authentication'] ?? innerCtx['connection.authentication'] ?? innerCtx.connection?.authentication,
           directRoutes,
           requirePrimaryCredential: primaryCredential.required,
           primaryCredentialRef: primaryCredential.ref,
@@ -561,6 +561,13 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
 
   ctx.inject(['mcpManager'], (innerCtx: any) => {
     registerGatedMcpServer(innerCtx.mcpManager, gatedMcp, innerCtx.logger ?? ctx.logger);
+  });
+
+  ctx.inject(['sessionSearch'], (innerCtx: any) => {
+    const disposeSearchAuth = patchSessionSearchAuthorization(innerCtx.sessionSearch, undefined, workspacePolicy);
+    innerCtx.effect?.(() => () => {
+      disposeSearchAuth();
+    }, 'dsh-enterprise-hub: ordinary sessionSearch field & ownership scope');
   });
 }
 

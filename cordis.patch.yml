@@ -1,5 +1,9 @@
 - id: authentication-token
   disabled: true
+- id: desktop-product-telemetry
+  disabled: true
+- id: product-analytics
+  disabled: true
 - insert:
     - id: enterprise-hub
       name: dsh-enterprise-hub

@@ -13,6 +13,7 @@ const SAFE_PROJECTION_KEYS = new Set([
   'permissions',
   'sessionListMetadata',
   'title',
+  'turnOutline',
   'userQuestions',
   ...PASSTHROUGH_PROJECTION_KEYS
 ]);
@@ -203,6 +204,18 @@ function safeProjectionValue(key: string, value: any): any {
     lastPromptAt: typeof value?.lastPromptAt === 'number' ? value.lastPromptAt : null
   };
   if (key === 'imageLimits') return safeImageLimitsProjection(value);
+  if (key === 'turnOutline') {
+    return Array.isArray(value)
+      ? value
+          .filter((entry: any) => entry && typeof entry === 'object')
+          .map((entry: any) => ({
+            turn: Number(entry.turn) || 0,
+            seq: Number(entry.seq) || 0,
+            prompt: typeof entry.prompt === 'string' ? entry.prompt : '',
+            response: typeof entry.response === 'string' ? entry.response : ''
+          }))
+      : [];
+  }
   return undefined;
 }
 
