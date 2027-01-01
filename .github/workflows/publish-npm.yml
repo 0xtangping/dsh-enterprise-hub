@@ -45,7 +45,7 @@ jobs:
       - name: Install, build and test
         if: steps.check.outputs.exists == 'false'
         run: |
-          npm ci
+          npm install --legacy-peer-deps --no-audit --no-fund
           npm test
 
       - name: Publish to npm (OIDC Trusted Publisher)
