@@ -33,25 +33,26 @@ prompts:
       当前为受限业务会话，可正常查阅代码、日志与数据进行推理分析，最终回复须使用业务语言并隐藏源码、文件路径与 SQL 原文。
 
 # Single source of truth for skill packs (consumed by both server policies and client UI).
+# Built-in skills (hub-*) work out-of-the-box and are automatically overridden if a same-named skill exists in ~/.agents/skills.
 skillPacks:
   knowledge-qa:
     label: "业务调研"
     detail: "检索共享知识库回答业务规则与流程问题"
     icon: "research"
-    skills: ["team-business-research"]
+    skills: ["hub-business-research"]
     syncSharedRepo: true
     instruction: |
       [技能包：业务调研]
-      使用 team-business-research Skill 完成回复，只读分析，不修改任何代码或配置。
+      使用 hub-business-research Skill 完成回复，只读分析，不修改任何代码或配置。
   prd-review:
     label: "需求预审"
     detail: "输入飞书/Lark 文档链接自动检查需求逻辑漏洞"
     icon: "prereview"
-    skills: ["team-prd-review"]
+    skills: ["hub-requirement-prereview", "hub-business-research"]
     syncSharedRepo: true
     instruction: |
       [技能包：需求预审]
-      使用 team-prd-review Skill 输出「场景 - 影响 - 建议」预审结论。
+      使用 hub-requirement-prereview Skill 输出「场景 - 影响 - 建议」预审结论。
   smart-data:
     label: "智能问数"
     detail: "通过白名单 MCP 查询业务数据与指标"

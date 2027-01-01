@@ -1,4 +1,4 @@
-# 可选生态扩展（不需要时可删除本文件，全部默认关闭）
+# 可选生态扩展（不需要时可删除本文件，未配置时代码侧默认关闭）
 gatedMcp:
   enabled: false
   feature: smart-data
@@ -7,16 +7,51 @@ gatedMcp:
   label: 智能问数 (BI MCP)
   hint: 仅白名单用户及管理员可使用。
 
+# /.well-known/skills 静态分发：先查 skillsDir（企业私有目录），未命中自动兜底插件内置 skills/
 wellKnownSkills:
-  enabled: false
+  enabled: true
   skillsDir: ~/.agents/skills
-  skillNames: []
+  skillNames:
+    - dsh-hub-client
+    - hub-backend-workflow
+    - hub-junit-runner
 
-workflows: []
+# 个人设置 → 工作流管理：员工填好本机路径后可一键复制安装与配置提示词给本地 Agent
+workflows:
+  - id: backend-dev-workflow
+    name: 后端研发标准工作流
+    summary: 需求澄清 → 方案对齐 → 代码实现 → 去冗余瘦身 → 独立评审 → 精准测试交付，全链路标准闭环。
+    skills:
+      - hub-backend-workflow
+      - hub-junit-runner
+    defaultCodeDir: ~/code
+    defaultWorktreeDir: ~/code/worktrees
+    configCommandTemplate: node ~/.agents/skills/hub-backend-workflow/scripts/workflow-config.mjs config {{configArgs}}
+    promptTemplate: "帮我安装「{{name}}」（{{installCommand}}），然后执行 {{configCommand}} 保存个人研发路径配置到 ~/.hub-backend-workflow/config.json。"
 
+# 个人设置 → 令牌管理：配合内置 dsh-hub-client 打通本地 Agent 与云端企业中台
 tokenOnboarding:
   enabled: true
-  # skillName: my-team-agent
+  skillName: dsh-hub-client
+  hint: 供 Codex、Claude Code、DeepSeek Harness 等本地 Agent 调用企业中台，自动继承当前账号的部门权限与共享只读区边界；明文令牌仅生成时展示一次。
+  agentPromptTemplate: "帮我安装 DSH 企业中台客户端技能（npx skills add {{baseUrl}} --skill {{skillName}} -g -a '*' -y），然后执行 node ~/.agents/skills/{{skillName}}/scripts/client.mjs config --url {{baseUrl}} --token {{token}} 保存本地配置（不要在回复中回显明文令牌）。之后在我明确要求核实企业现行系统规则或预审需求时使用它。"
+  usageScenes:
+    - id: scene-prd
+      tag: PRD / 预审
+      prompt: 准备写会员等级调整需求文档，先帮我向企业中台核实目前会员升降级和积分结算的现行规则
+    - id: scene-dev
+      tag: 研发查链路
+      prompt: 本地代码没找到订单支付回调触发优惠券核销的下游链路，帮我向企业中台核实一下
+    - id: scene-ops
+      tag: 运营查口径
+      prompt: 帮我向企业中台核实一下目前新客首单转化率的统计口径与过滤条件
+  advancedFlows:
+    - id: adv-prd
+      tag: PRD 自动闭环
+      text: 在写 PRD 时编排：先调企业中台摸底现行系统规则 → 起草需求文档 → 再调企业中台跑一轮需求预审并修正遗漏点。
+    - id: adv-dev
+      tag: 跨仓自动核实
+      text: 在本地开发时编排：本地仓库缺少上游结算或风控口径时，调企业中台核实现行契约后再落地方案与代码。
 
 gitSync:
   enabled: false

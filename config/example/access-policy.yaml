@@ -11,8 +11,12 @@ departmentHierarchy:
 
 defaults:
   skillPacks:
-    - research
-    - prereview
+    - business-research
+    - prd-draft
+    - requirement-prereview
+    - test-case
+    - incident-analysis
+    - smart-data
   prompt: business-language
   models:
     - provider: "*"
@@ -24,25 +28,65 @@ prompts:
   business-language:
     file: ./prompts/business-language.md
 
+# 以下技能名均对应插件内置 skills/ 目录中的开箱即用技能；
+# 若企业宿主机 ~/.agents/skills/ 中存在同名技能，运行时自动优先使用企业私有版本。
 skillPacks:
-  research:
+  business-research:
     label: 业务调研
-    detail: 查询团队共享知识库与现行规则
+    detail: 查询现行业务规则与流程边界
     icon: research
     syncSharedRepo: true
-    skills: []
+    skills: [hub-business-research]
     instruction: |
       [技能包：业务调研]
+      必须使用 hub-business-research Skill 完成回复。
       只进行只读业务调研与规则梳理，不修改任何代码、配置或外部文档。
-  prereview:
+  prd-draft:
+    label: 需求初稿
+    detail: 基于现行系统规则起草标准 PRD 初稿
+    icon: research
+    syncSharedRepo: true
+    skills: [hub-prd-draft, hub-business-research]
+    instruction: |
+      [技能包：需求初稿]
+      必须使用 hub-prd-draft Skill 起草标准 PRD 初稿，并输出分角色待确认清单。
+      默认先输出 Markdown 初稿供审阅，严禁擅自写入外部系统。
+  requirement-prereview:
     label: 需求预审
     detail: 检查需求文档逻辑漏洞与规则冲突
     icon: prereview
     syncSharedRepo: true
-    skills: []
+    skills: [hub-requirement-prereview, hub-business-research]
     instruction: |
       [技能包：需求预审]
-      聚焦需求中的矛盾、口径不一致与边界遗漏，输出结构化建议。
+      必须使用 hub-requirement-prereview Skill 完成预审，聚焦矛盾点、口径冲突与逆向边界遗漏。
+  test-case:
+    label: 测试用例
+    detail: 基于 PRD 与代码边界生成 16 列标准测试用例
+    icon: log
+    syncSharedRepo: true
+    skills: [hub-test-case, hub-prd-draft, hub-business-research]
+    instruction: |
+      [技能包：测试用例]
+      必须使用 hub-test-case Skill 输出完整 Markdown 16 列测试用例初稿与待确认测试边界清单（可按需附 CSV 文本），不执行外部写入操作。
+  release-check:
+    label: 上线预审
+    detail: 发版前分支合入、五大 P0 与 SQL 红线审查
+    icon: release
+    syncSharedRepo: true
+    skills: [hub-release-check]
+    instruction: |
+      [技能包：上线预审]
+      必须使用 hub-release-check Skill 执行只读上线防漏与五大 P0 风险审查，不擅自修改代码。
+  incident-analysis:
+    label: 故障分析
+    detail: 证据优先日志与跨端源码穿透排查
+    icon: incident
+    syncSharedRepo: true
+    skills: [hub-incident-analysis]
+    instruction: |
+      [技能包：故障分析]
+      必须使用 hub-incident-analysis Skill 按时间线完成证据优先排查与三级定界。
   analytics:
     label: 数据分析
     detail: 使用个人数据分析 API Key 查询指标
@@ -69,7 +113,11 @@ departments:
       - provider: "*"
         model: "*"
     skillPacks:
-      - research
-      - prereview
+      - business-research
+      - prd-draft
+      - requirement-prereview
+      - test-case
+      - release-check
+      - incident-analysis
       - analytics
       - smart-data

@@ -9,7 +9,7 @@ import { LarkCliProxy, type LarkCliProxyConfig } from './lark-cli-proxy.ts';
 import type { AccessPolicy } from '../server/access-policy.ts';
 import { ensureExtraCredentialConfigFiles } from '../server/user-credentials.ts';
 import type { ResolvedExtraCredentialConfig } from '../server/plugin-config.ts';
-import { isWithin, isWithinCanonical } from '../utils/path-utils.ts';
+import { isWithin, isWithinCanonical, resolveBuiltinSkillsDir } from '../utils/path-utils.ts';
 
 const LABEL_PRINCIPAL = 'ai.dsh.enterprise-hub.principal';
 const LABEL_POLICY = 'ai.dsh.enterprise-hub.policy';
@@ -33,6 +33,8 @@ export interface TenantDockerRuntimeConfig {
   cacheTtlMs?: number;
   larkCliProxy?: LarkCliProxyConfig;
   skillsPath?: string;
+  /** Whether to fall back to plugin-bundled skills/ when a skill is absent from host skillsPath (default true). */
+  bundledSkills?: boolean;
   /** Extra container environment variables (supports {{sharedRoot}} and {{userRoot}} placeholders). */
   extraEnv?: Record<string, string>;
   /** Host environment variable names to pass through into tenant containers. */
@@ -63,6 +65,7 @@ interface ResolvedTenantDockerRuntimeConfig {
   cacheTtlMs: number;
   larkCliProxy: LarkCliProxyConfig;
   skillsPath?: string;
+  bundledSkills: boolean;
   extraEnv: Record<string, string>;
   passthroughHostEnv: string[];
   extraSkillHelperFiles: SkillHelperFileSpec[];
@@ -97,6 +100,7 @@ export function resolveTenantDockerConfig(config: TenantDockerRuntimeConfig = {}
     cacheTtlMs: positiveInteger(config.cacheTtlMs, 10 * 60 * 1000),
     larkCliProxy: config.larkCliProxy || {},
     skillsPath: config.skillsPath || path.join(os.homedir(), '.agents', 'skills'),
+    bundledSkills: config.bundledSkills !== false,
     extraEnv,
     passthroughHostEnv,
     extraSkillHelperFiles
@@ -201,13 +205,13 @@ export class TenantContainerManager {
     const independentRoot = await fs.promises.realpath(this.workspacePolicy.independentWorkspaceRoot);
     if (!isWithin(independentRoot, userRoot)) throw new Error('tenant user root is outside the configured independent workspace root');
     ensureExtraCredentialConfigFiles(userRoot, this.extraCredentials);
-    if (!this.config.skillsPath || !fs.existsSync(this.config.skillsPath)) {
+    if (!this.config.skillsPath || (!fs.existsSync(this.config.skillsPath) && (!this.config.bundledSkills || !resolveBuiltinSkillsDir()))) {
       throw new Error(`tenant Skill directory is unavailable: ${this.config.skillsPath || '(unset)'}`);
     }
     const allowedSkills = this.workspacePolicy.isAdministrator(principal)
       ? undefined
       : this.accessPolicy?.resolve(principal).skills;
-    const skillMounts = skillBinds(this.config.skillsPath, allowedSkills);
+    const skillMounts = skillBinds(this.config.skillsPath, allowedSkills, this.config.bundledSkills);
     const helperResolution = resolveSkillHelperFiles(this.config.skillsPath, this.config.extraSkillHelperFiles, allowedSkills);
     const extraBinds = helperResolution.files.map((filePath) => dockerBind(filePath, 'ro', filePath));
     const containerExtraEnv = expandContainerEnvTemplates(this.config.extraEnv, { sharedRoot, userRoot });
@@ -417,29 +421,47 @@ except Exception as e:
 `;
 }
 
-export function skillBinds(skillsPath: string, allowedSkills?: Set<string>): string[] {
+export function skillBinds(skillsPath: string, allowedSkills?: Set<string>, bundledSkills = true): string[] {
   const binds: string[] = [];
-  const trustedRoot = fs.realpathSync(skillsPath);
-  for (const entry of fs.readdirSync(skillsPath, { withFileTypes: true })) {
-    if (allowedSkills && !allowedSkills.has('*') && !allowedSkills.has(entry.name)) continue;
-    if (!entry.isSymbolicLink()) continue;
-    const link = path.join(skillsPath, entry.name);
-    let resolved: string;
-    try { resolved = fs.realpathSync(link); } catch { continue; }
-    if (!isWithinCanonical(os.homedir(), resolved)) throw new Error(`tenant Skill link is outside the user home: ${link}`);
-    const bindLink = dockerBind(resolved, 'ro', path.join(skillsPath, entry.name));
-    if (!binds.includes(bindLink)) binds.push(bindLink);
-    const bindResolved = dockerBind(resolved, 'ro', resolved);
-    if (!binds.includes(bindResolved)) binds.push(bindResolved);
+  const mountedNames = new Set<string>();
+  if (skillsPath && fs.existsSync(skillsPath)) {
+    const trustedRoot = fs.realpathSync(skillsPath);
+    for (const entry of fs.readdirSync(skillsPath, { withFileTypes: true })) {
+      if (allowedSkills && !allowedSkills.has('*') && !allowedSkills.has(entry.name)) continue;
+      if (!entry.isSymbolicLink()) continue;
+      const link = path.join(skillsPath, entry.name);
+      let resolved: string;
+      try { resolved = fs.realpathSync(link); } catch { continue; }
+      if (!isWithinCanonical(os.homedir(), resolved)) throw new Error(`tenant Skill link is outside the user home: ${link}`);
+      const bindLink = dockerBind(resolved, 'ro', path.join(skillsPath, entry.name));
+      if (!binds.includes(bindLink)) binds.push(bindLink);
+      const bindResolved = dockerBind(resolved, 'ro', resolved);
+      if (!binds.includes(bindResolved)) binds.push(bindResolved);
+      mountedNames.add(entry.name);
+    }
+    for (const entry of fs.readdirSync(skillsPath, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      if (allowedSkills && !allowedSkills.has('*') && !allowedSkills.has(entry.name)) continue;
+      if (entry.isDirectory() || entry.isFile()) {
+        const source = path.join(skillsPath, entry.name);
+        if (!isWithinCanonical(trustedRoot, fs.realpathSync(source))) throw new Error(`tenant Skill entry is outside the Skill root: ${source}`);
+        const bind = dockerBind(source, 'ro', source);
+        if (!binds.includes(bind)) binds.push(bind);
+        mountedNames.add(entry.name);
+      }
+    }
   }
-  for (const entry of fs.readdirSync(skillsPath, { withFileTypes: true })) {
-    if (entry.isSymbolicLink()) continue;
-    if (allowedSkills && !allowedSkills.has('*') && !allowedSkills.has(entry.name)) continue;
-    if (entry.isDirectory() || entry.isFile()) {
-      const source = path.join(skillsPath, entry.name);
-      if (!isWithinCanonical(trustedRoot, fs.realpathSync(source))) throw new Error(`tenant Skill entry is outside the Skill root: ${source}`);
-      const bind = dockerBind(source, 'ro', source);
-      if (!binds.includes(bind)) binds.push(bind);
+  const builtinRoot = bundledSkills ? resolveBuiltinSkillsDir() : null;
+  if (builtinRoot) {
+    for (const entry of fs.readdirSync(builtinRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.') || mountedNames.has(entry.name)) continue;
+      if (allowedSkills && !allowedSkills.has('*') && !allowedSkills.has(entry.name)) continue;
+      const source = path.join(builtinRoot, entry.name);
+      if (!fs.existsSync(path.join(source, 'SKILL.md'))) continue;
+      const bindTarget = dockerBind(source, 'ro', path.join(skillsPath, entry.name));
+      if (!binds.includes(bindTarget)) binds.push(bindTarget);
+      const bindResolved = dockerBind(source, 'ro', source);
+      if (!binds.includes(bindResolved)) binds.push(bindResolved);
     }
   }
   return binds;
@@ -458,7 +480,7 @@ export function resolveSkillHelperFiles(
   specs: readonly SkillHelperFileSpec[],
   allowedSkills?: Set<string>
 ): { files: string[]; pythonPathDirs: string[] } {
-  if (!specs || specs.length === 0) return { files: [], pythonPathDirs: [] };
+  if (!specs || specs.length === 0 || !skillsPath || !fs.existsSync(skillsPath)) return { files: [], pythonPathDirs: [] };
   const files: string[] = [];
   const pythonPathDirs: string[] = [];
   for (const entry of fs.readdirSync(skillsPath, { withFileTypes: true })) {

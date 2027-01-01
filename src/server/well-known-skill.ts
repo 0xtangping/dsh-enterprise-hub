@@ -2,9 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
-import { expandTilde } from '../utils/path-utils.ts';
+import { expandTilde, isWithinCanonical, resolveBuiltinSkillsDir } from '../utils/path-utils.ts';
 
 export const WELL_KNOWN_PREFIX = '/.well-known/skills';
+const BUNDLED_SKILL_PROVIDER_NAME = 'dsh-enterprise-hub-bundled';
+const BUNDLED_SKILL_RANK = 600;
+const SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export interface WellKnownSkillEntry {
   name: string;
@@ -21,6 +24,8 @@ export interface WellKnownSkillRegistryOptions {
   enabled?: boolean;
   skillsDir?: string;
   skillNames?: readonly string[];
+  /** 是否允许在主目录未命中时兜底读取插件内置 skills/（默认 true）。 */
+  bundledSkills?: boolean;
 }
 
 const BLOCKED_DIR_NAMES = new Set(['keys', 'tests', '__pycache__', 'node_modules']);
@@ -77,8 +82,26 @@ function collectSkillFiles(currentDir: string, prefix = ''): string[] {
   return results;
 }
 
+function resolveSkillDirForName(name: string, primaryDir: string, fallbackDir: string | null): string | null {
+  if (!name || name.includes('/') || name.includes('\\') || name === '.' || name === '..') return null;
+  const primaryCandidate = path.join(primaryDir, name);
+  if (fs.existsSync(path.join(primaryCandidate, 'SKILL.md'))) return primaryCandidate;
+  if (fallbackDir) {
+    const fallbackCandidate = path.join(fallbackDir, name);
+    if (isWithinCanonical(fallbackDir, fallbackCandidate) && fs.existsSync(path.join(fallbackCandidate, 'SKILL.md'))) {
+      return fallbackCandidate;
+    }
+  }
+  return null;
+}
+
+function stripFrontmatter(markdown: string): string {
+  return markdown.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').trimStart();
+}
+
 /**
  * 基于配置的白名单与敏感文件过滤规则，从 skills 目录构建 Well-Known 静态分发清单。
+ * 优先级：主目录 skillsDir（企业私有/用户目录）优先；未命中时自动回退至插件内置 skills/。
  *
  * @param options 配置（skillsDir 根目录、skillNames 白名单）
  * @return 包含 skills 索引与只读静态资源映射的注册表
@@ -88,6 +111,7 @@ export function buildWellKnownSkillRegistry(options: WellKnownSkillRegistryOptio
   resources: Map<string, WellKnownResource>;
 } {
   const skillsDir = resolveSkillsDir(options.skillsDir);
+  const fallbackDir = options.bundledSkills === false ? null : resolveBuiltinSkillsDir();
   const skillNames = Array.isArray(options.skillNames)
     ? options.skillNames.filter((name): name is string => typeof name === 'string' && name.trim().length > 0).map((n) => n.trim())
     : [];
@@ -95,9 +119,9 @@ export function buildWellKnownSkillRegistry(options: WellKnownSkillRegistryOptio
   const resources = new Map<string, WellKnownResource>();
 
   for (const name of skillNames) {
-    const skillDir = path.join(skillsDir, name);
+    const skillDir = resolveSkillDirForName(name, skillsDir, fallbackDir);
+    if (!skillDir) continue;
     const skillMdPath = path.join(skillDir, 'SKILL.md');
-    if (!fs.existsSync(skillMdPath)) continue;
 
     const files = collectSkillFiles(skillDir);
     const orderedFiles = ['SKILL.md', ...files.filter((f) => f !== 'SKILL.md')];
@@ -121,6 +145,61 @@ export function buildWellKnownSkillRegistry(options: WellKnownSkillRegistryOptio
   });
 
   return { skills, resources };
+}
+
+/**
+ * 向 DSH 宿主 skills 服务注册插件内置开源技能提供者（低优先级 bundled rank=600），
+ * 确保宿主机/企业私有目录中的同名技能始终优先覆盖，缺失时自动兜底使用开源技能。
+ */
+export function registerBundledSkillProvider(skillsService: any): () => void {
+  const builtinSkillsDir = resolveBuiltinSkillsDir();
+  if (!builtinSkillsDir || typeof skillsService?.registerProvider !== 'function') {
+    return () => {};
+  }
+  const canonicalRoot = builtinSkillsDir;
+  const dispose = skillsService.registerProvider(() => ({
+    name: BUNDLED_SKILL_PROVIDER_NAME,
+    async list() {
+      if (!fs.existsSync(canonicalRoot)) return [];
+      const entries = fs.readdirSync(canonicalRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+      const candidates: Array<Record<string, unknown>> = [];
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.') || !SKILL_NAME_PATTERN.test(entry.name)) {
+          continue;
+        }
+        const skillDir = path.join(canonicalRoot, entry.name);
+        const skillMdPath = path.join(skillDir, 'SKILL.md');
+        if (!fs.existsSync(skillMdPath)) continue;
+        const description = parseSkillDescription(fs.readFileSync(skillMdPath, 'utf8'));
+        if (!description) continue;
+        candidates.push({
+          name: entry.name,
+          description,
+          invocation: { modelInvocable: true, userInvocable: true },
+          provider: BUNDLED_SKILL_PROVIDER_NAME,
+          source: 'bundled',
+          rank: BUNDLED_SKILL_RANK,
+          path: skillMdPath,
+          resourceBase: { kind: 'directory', path: skillDir },
+          locator: skillMdPath
+        });
+      }
+      return candidates;
+    },
+    async get(candidate: any) {
+      const skillMdPath = String(candidate?.locator || candidate?.path || '');
+      if (!skillMdPath || !isWithinCanonical(canonicalRoot, skillMdPath) || !fs.existsSync(skillMdPath)) {
+        throw new Error(`bundled skill not found: ${candidate?.name || 'unknown'}`);
+      }
+      const raw = fs.readFileSync(skillMdPath, 'utf8');
+      const { rank: _rank, locator: _locator, ...rest } = candidate;
+      return {
+        ...rest,
+        content: stripFrontmatter(raw)
+      };
+    }
+  }));
+  return typeof dispose === 'function' ? dispose : () => {};
 }
 
 /**

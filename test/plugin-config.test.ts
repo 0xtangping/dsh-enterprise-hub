@@ -382,7 +382,9 @@ test('configDir 模块化加载：拆分 YAML 合并、内联覆盖、logoFile/c
 
   const examplePolicy = AccessPolicy.fromFile(loadedExample.accessPolicyPath!, { required: true });
   assert.match(examplePolicy.resolveGlobalPrompt(), /安全红线/);
-  assert.equal(examplePolicy.getSkillPackCatalog().length, 4);
+  assert.equal(examplePolicy.getSkillPackCatalog().length, 8);
+  assert.equal(loadedExample.wellKnownSkills?.enabled, true);
+  assert.equal(loadedExample.workflows?.length, 1);
 
   // 缺失 configDir 必须 Fail-Fast
   assert.throws(

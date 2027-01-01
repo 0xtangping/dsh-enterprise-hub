@@ -48,6 +48,7 @@
     "lib/**",
     "config/**",
     "docker/**",
+    "skills/**",
     "cordis.patch.yml",
     "cordis.patch.example.yml",
     "README.md",

@@ -1,4 +1,4 @@
-<h1 align="center">DSH Enterprise Hub</h1>
+<h1 align="center">DSH Enterprise Hub · DSH 企业中台</h1>
 
 <p align="center">
   简体中文 | <a href="./README.en.md">English</a>
@@ -12,27 +12,30 @@
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22.0.0-339933">
 </p>
 
-> 把单人版 **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/dsh)** 变成全团队、全公司共用的多租户 AI 工作台：一个 MIT 插件，补齐**飞书/Lark 登录、组织 RBAC、需求全生命周期技能包管控、每用户 Docker 沙箱、个人凭据隔离与本地 Agent 互联**，实现企业级 AI 认知对齐。
+> **DSH 企业中台** —— 把单人版 **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** 升级为全公司共用的企业级多租户 AI 中台：一个 MIT 插件，补齐**飞书/Lark 登录、组织 RBAC、需求全生命周期技能包、每用户 Docker 沙箱、个人凭据隔离与本地 Agent 互联**，以中台形态实现需求全生命周期的全链路对齐。
 
 <p align="center">
-  <img src="assets/demo.png" alt="DSH Enterprise Hub — 企业多租户工作台与需求全生命周期技能包" width="100%">
+  <img src="assets/demo.png" alt="DSH 企业中台（DSH Enterprise Hub）— 企业多租户 AI 中台与需求全生命周期技能包" width="100%">
 </p>
 
-## 这是什么
+## 为什么叫「DSH 企业中台」
 
-原版 DSH 面向个人开发者：没有组织登录、所有人共享同一宿主机目录和全局 API Key，不同岗位也各自用着零散的提示词与本地技能，很难在团队和企业里统一落地。
+原版 DSH 面向个人开发者（无组织登录、所有人共享宿主机目录和全局 API Key）。但在真实企业落地 AI 时，最大的障碍从来不是“有没有接入模型”，而是**信息与能力的多重不对齐**：
 
-**`dsh-enterprise-hub`** 直接在 DSH 内部补齐企业多租户与治理层——无需额外数据库或重型中间件，全部策略通过 YAML 单一事实源管理，装上即可从“个人工具”平滑升级为**可管、可控、全员认知一致的企业 AI 中台**。
+- **上下文不对齐，信息流转变慢**：每个人掌握的业务与代码上下文各不相同；一个故障报出来，前端转后端、后端转交易，大量时间消耗在反复还原和对齐上下文。
+- **Skill 未统一沉淀，交付水平参差**：个人提示词与 Skill 散落在各自电脑里，缺乏团队级沉淀，同一个需求由不同人来做，实现质量差异极大。
+- **模型与 Harness 不一致，AI 能力参差**：每个人使用的模型、Harness 与工具链各不相同，导致 AI 的输出基线与能力边界难以统一。
+- **跨部门各自为战，差异被成倍放大**：当范围扩展到**研发、产品、测试、运营**等部门，大家各用各的 AI，认知断层和口径冲突会被进一步放大。
 
-## 🎯 核心亮点：技能包 + 工作流双轮驱动，实现企业 AI 认知对齐
+因此，**`dsh-enterprise-hub`** 不只是给 DSH 套一层多租户外壳，而是以**「企业中台」**的形态在 DSH 内部补齐统一治理层——无需额外数据库或重型中间件，通过 YAML 单一事实源统一收口共享上下文底座、标准 Skill 资产、模型策略与组织权限，**实现需求全生命周期的全链路对齐**。
 
-企业落地 AI 最大的难点往往不是模型能力，而是**认知割裂**——产品、研发、测试、运营、运维各用各的提示词，Web 端与本地 IDE Agent 各自为战，导致需求漏边界、代码改动与现行逻辑冲突。
+## 🎯 核心亮点：以中台形态，打通需求全生命周期全链路对齐
 
-`dsh-enterprise-hub` 通过**云端技能包 + 本地工作流分发 + 部门策略**把分散的个人用法收口为统一的组织能力：
+`dsh-enterprise-hub` 通过**云端中台技能包 + 本地工作流分发 + 部门策略**，把分散的个人 AI 用法收口为统一的组织级能力：
 
-- **云端工作台 · 需求全生命周期技能包（`skillPacks`）**：在 `access-policy.yaml` 中集中编排各阶段标准技能包（如**业务调研 → 需求预审 → 上线预审 → 故障分析 → 数据分析 → 智能问数**），每个技能包统一绑定专属指令约束、底层 Skills 集合、凭据门禁、白名单门禁及共享库同步策略，前端入口与后端校验自动一致。
+- **云端中台 · 需求全生命周期技能包（`skillPacks`）**：在 `access-policy.yaml` 中集中编排并沉淀各阶段标准技能包（如**业务调研 → 需求预审 → 上线预审 → 故障分析 → 数据分析 → 智能问数**），每个技能包统一绑定专属指令约束、底层 Skills 集合、凭据门禁、白名单门禁及共享库同步策略，前端入口与后端校验自动一致。
 - **本地 Agent · 工作流管理与技能分发（`workflows` + `/.well-known/skills`）**：管理员在 `extensions.yaml` 中声明团队标准研发/评审/交付工作流，员工在 **「个人设置 → 工作流管理」** 填入个人路径即可一键复制配置提示词给本机 Agent（Codex / Claude Code / DSH）；配合 **「令牌管理」** 签发的个人 API Token 与 `POST /api/v1/chat`，本地 Agent 干活时自动以当前员工的真实部门权限反查中台口径，打通云端与本机闭环。
-- **同源底座 · 分角色语境对齐**：全局安全红线 Prompt + 按部门差异化提示词（研发看底层实现与调用链，业务岗位自动切换为通俗业务语言），让不同岗位围绕同一份事实底座高效协作。
+- **同源上下文底座 · 分角色语境对齐**：全局安全红线 Prompt + 统一共享知识/代码底座 + 按部门差异化提示词（研发看底层实现与调用链，业务岗位自动切换为通俗业务语言），让跨部门围绕同一份事实底座高效协作。
 
 <p align="center">
   <img src="assets/demo-settings.png" alt="DSH Enterprise Hub — 个人设置与工作流管理（账号管理 / 令牌管理 / 工作流管理 / 白名单管理）" width="100%">
@@ -167,6 +170,63 @@ RUN apk add --no-cache py3-pip && \
 
 配置完成后重启 `dsh web`，访问入口将自动重定向至飞书 / Lark 登录页。
 
+### 4. 部署到团队服务器（生产上线）
+
+在一台 Linux 服务器（建议 4C8G+，已安装 Node.js 22+、Docker、Nginx）上供全员访问，按以下 4 步上线：
+
+1. **准备工作区与沙箱镜像**：
+   ```bash
+   mkdir -p ~/dsh-shared-workspace ~/dsh-tenant-workspaces
+   # 将团队需要全员只读共享的知识库/代码库克隆进 ~/dsh-shared-workspace
+   # 若启用了 tenantDockerRuntime，构建租户沙箱基础镜像（从已安装插件目录构建）：
+   docker build -t dsh-tenant-base:latest ~/.dsh/profiles/web/node_modules/dsh-enterprise-hub/docker
+   ```
+2. **用 `systemd` 常驻托管 `dsh web`**（仅监听本机回环 `127.0.0.1:3080`，安全交由反向代理对外暴露；管理员在页面点「重启」时也会由 `systemd` 自动拉起）：
+   ```ini
+   # /etc/systemd/system/dsh-web.service
+   [Unit]
+   Description=DSH Enterprise Hub Web Service
+   After=network-online.target docker.service
+
+   [Service]
+   Type=simple
+   User=<运行账号>
+   WorkingDirectory=/home/<运行账号>
+   ExecStart=/usr/bin/env dsh web --host 127.0.0.1 --port 3080
+   Restart=always
+   RestartSec=3
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+   ```bash
+   sudo systemctl daemon-reload && sudo systemctl enable --now dsh-web
+   ```
+3. **配置 Nginx HTTPS + WebSocket 反向代理**（务必透传 `Upgrade/Connection` 与 `X-Forwarded-*`，并在 `base.yaml` 中配置 `publicBaseUrl: https://ai.example.com`）：
+   ```nginx
+   server {
+       listen 443 ssl http2;
+       server_name ai.example.com;
+       # ssl_certificate / ssl_certificate_key 按实际证书填写
+       client_max_body_size 100m;
+
+       location / {
+           proxy_pass http://127.0.0.1:3080;
+           proxy_http_version 1.1;
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection "upgrade";
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-Host $host;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_read_timeout 3600s;
+       }
+   }
+   ```
+4. **绑定管理员与飞书回调**：
+   * 在飞书/Lark 开放平台将网页重定向 URL 配置为 `https://ai.example.com/api/auth/lark/callback`；
+   * 自己先用飞书登录一次，在 `base.yaml` 的 `administratorUsers` 填入 `<tenantKey>:<openId>`（可在启动日志或 `~/.dsh/` 用户目录记录中查看），重启 `sudo systemctl restart dsh-web` 即可正式面向全员开放。
+
 ## 🗂 架构一览
 
 ```mermaid
@@ -202,6 +262,7 @@ flowchart LR
 | `workflows` | `[]` | 个人设置「工作流管理」Tab，生成团队标准本地工作流一键配置指引 |
 | `tokenOnboarding` | `enabled: true` | 个人 API Token 管理，支持自定义本地 Agent 安装指令与使用场景示例 |
 | `wellKnownSkills` | `enabled: false` | 按白名单通过 `/.well-known/skills` 静态分发团队技能 |
+| `bundledSkills` | `true` | 是否启用插件内置的 9 个开源全生命周期技能兜底（企业已有全套独立私有技能集时可设为 `false`） |
 | `gitSync` | `enabled: false` | 会话触发前自动并发同步共享只读 Git 仓库（支持分支兜底规则） |
 | `tenantDockerRuntime` | `enabled: true` | 容器资源限额、Skills 只读挂载、`extraEnv`（支持 `{{sharedRoot}}`/`{{userRoot}}`）、`extraSkillHelperFiles` 与 `larkCliProxy` |
 
@@ -220,9 +281,12 @@ flowchart LR
 ## 🩹 常见问题
 
 <details>
-<summary>技能包（skillPacks）和工作流（workflows）是插件自带的吗？需要自己补充吗？</summary>
+<summary>技能包（skillPacks）和工作流（workflows）是插件自带的吗？和公司私有 Skill 会冲突吗？</summary>
 
-**需要按自家团队业务自行补充。** 本插件提供的是多租户管控引擎、前端入口渲染、权限门禁与分发框架，不包含特定公司的业务技能或提示词。管理员只需参考 [config/example](./config/example) 与 [config/access-policy.example.yaml](./config/access-policy.example.yaml)，在 `access-policy.yaml` 配置 `skillPacks`（绑定自家 Skills 目录与阶段约束）、在 `extensions.yaml` 配置 `workflows`（定义本地 Agent 工作流引导模板），保存重启后前端入口与后端校验会自动一致生效。
+**装完插件即开箱内置 9 个脱敏全生命周期技能（无需额外敲下载命令），同时采用「企业私有优先 > 开源内置兜底」双层覆盖机制，零冲突。**
+
+- **装插件即开箱可用**：插件自带 [`skills/`](./skills/README.md) 目录（涵盖 `dsh-hub-client`、`hub-business-research`、`hub-prd-draft`、`hub-requirement-prereview`、`hub-test-case`、`hub-backend-workflow`、`hub-junit-runner`、`hub-release-check`、`hub-incident-analysis`），配合 [config/example](./config/example) 启动即可直接使用，无需额外下载；仅当**未部署中台想单独试用**，或**想拉一份到本机做二次定制覆盖**时，才可选运行 `npx skills add 0xtangping/dsh-enterprise-hub -g -y`。
+- **双线零冲突**：所有内置技能均以 `hub-*` / `dsh-hub-client` 命名；运行时在 DSH 宿主（原生 `bundled` 低优先级）、Docker 租户沙箱与 `/.well-known/skills` 三处均遵循 **「企业宿主机目录优先，缺失才兜底开源」**。企业既有私有技能完全无需改名；若公司已维护全套独立私有技能、不希望管理员会话里出现内置 `hub-*`，在 `base.yaml` 中设置 `bundledSkills: false` 即可一键关闭。
 
 </details>
 

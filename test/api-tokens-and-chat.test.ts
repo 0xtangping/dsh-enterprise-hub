@@ -18,6 +18,7 @@ import {
   LarkOAuthService,
   patchTypertGatewayAuthorization,
   registerAuthRoutes,
+  registerBundledSkillProvider,
   registerWellKnownSkillRoutes,
   runWithPrincipal,
   sessionManager,
@@ -1030,6 +1031,54 @@ test('Well-Known 技能白名单分发、敏感文件过滤与真实 HTTP 端到
     assert.equal(fixtureRegistry.resources.has('/demo-workflow/keys/build.pem'), false);
     assert.equal(fixtureRegistry.resources.has('/demo-workflow/.env'), false);
     assert.equal(fixtureRegistry.resources.has('/demo-workflow/secret.json'), false);
+
+    // 验证双层覆盖：主目录缺失时回退插件内置 skills/；主目录存在同名技能时私有优先覆盖
+    const fallbackRegistry = buildWellKnownSkillRegistry({
+      enabled: true,
+      skillsDir: fixtureSkillsDir,
+      skillNames: ['dsh-hub-client', 'hub-backend-workflow']
+    });
+    assert.deepEqual(fallbackRegistry.skills.map((s) => s.name), ['dsh-hub-client', 'hub-backend-workflow']);
+    assert.equal(fallbackRegistry.resources.has('/dsh-hub-client/scripts/client.mjs'), true);
+    assert.equal(fallbackRegistry.resources.has('/hub-backend-workflow/scripts/workflow-config.mjs'), true);
+
+    const disabledBundledRegistry = buildWellKnownSkillRegistry({
+      enabled: true,
+      skillsDir: fixtureSkillsDir,
+      skillNames: ['dsh-hub-client'],
+      bundledSkills: false
+    });
+    assert.deepEqual(disabledBundledRegistry.skills, []);
+
+    const privateOverrideDir = path.join(fixtureSkillsDir, 'dsh-hub-client');
+    fs.mkdirSync(privateOverrideDir, { recursive: true });
+    fs.writeFileSync(path.join(privateOverrideDir, 'SKILL.md'), '---\nname: dsh-hub-client\ndescription: private override\n---\n# Private\n', 'utf8');
+    const overrideRegistry = buildWellKnownSkillRegistry({
+      enabled: true,
+      skillsDir: fixtureSkillsDir,
+      skillNames: ['dsh-hub-client']
+    });
+    assert.equal(overrideRegistry.skills[0]?.description, 'private override');
+    assert.equal(overrideRegistry.resources.has('/dsh-hub-client/scripts/client.mjs'), false);
+
+    // 验证内置 SkillProvider 注册与低优先级 bundled rank 契约
+    let registeredProvider: any = null;
+    let disposed = false;
+    const disposeProvider = registerBundledSkillProvider({
+      registerProvider(factory: () => any) {
+        registeredProvider = factory();
+        return () => { disposed = true; };
+      }
+    });
+    assert.equal(registeredProvider?.name, 'dsh-enterprise-hub-bundled');
+    const listedBundled = await registeredProvider.list();
+    assert.equal(listedBundled.length, 9);
+    assert.ok(listedBundled.every((c: any) => c.source === 'bundled' && c.rank === 600 && c.provider === 'dsh-enterprise-hub-bundled' && c.description.length > 0));
+    const loadedClient = await registeredProvider.get(listedBundled.find((c: any) => c.name === 'dsh-hub-client'));
+    assert.ok(loadedClient.content.includes('DSH 企业中台互联客户端'));
+    assert.equal(loadedClient.content.startsWith('---'), false);
+    disposeProvider();
+    assert.equal(disposed, true);
 
     // 端到端真实 HTTP 接口闭环（聊天 -> 待确认续接 -> 异步轮询 -> 取消 -> 历史 -> 独立工作区）
     const alice = makeUser();

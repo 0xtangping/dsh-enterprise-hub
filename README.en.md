@@ -12,27 +12,30 @@
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22.0.0-339933">
 </p>
 
-> Turn single-user **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/dsh)** into a self-hosted multi-tenant enterprise AI workspace: one MIT plugin for **Lark/Feishu OAuth, organization RBAC, requirement-lifecycle Skill Packs, per-user Docker sandboxes, encrypted credential isolation, and local Agent connectivity** — aligning AI understanding across your entire company.
+> Turn single-user **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** into a self-hosted multi-tenant **Enterprise AI Hub**: one MIT plugin for **Lark/Feishu OAuth, organization RBAC, requirement-lifecycle Skill Packs, per-user Docker sandboxes, encrypted credential isolation, and local Agent connectivity** — achieving end-to-end alignment across the entire requirement lifecycle.
 
 <p align="center">
-  <img src="assets/demo.png" alt="DSH Enterprise Hub — Multi-Tenant Enterprise Workspace & Requirement-Lifecycle Skill Packs" width="100%">
+  <img src="assets/demo.png" alt="DSH Enterprise Hub — Multi-Tenant Enterprise AI Hub & Requirement-Lifecycle Skill Packs" width="100%">
 </p>
 
-## What It Is
+## Why an "Enterprise AI Hub"
 
-Out-of-the-box DSH is designed for individual developers: no organization sign-in, shared host directories and global API keys, and fragmented personal prompts across teams.
+Out-of-the-box DSH is built for individual developers (no organization sign-in, shared host directories and global API keys). In real enterprise AI adoption, the hardest bottleneck is rarely model access itself — it is **multi-layer misalignment across the organization**:
 
-**`dsh-enterprise-hub`** adds a complete multi-tenant and governance layer directly inside DSH — with zero external database or heavyweight infrastructure required, driven by YAML as a single source of truth.
+- **Context misalignment slows handoffs**: Everyone holds a different slice of business and codebase context. When an incident fires, tickets bounce from frontend → backend → core/trading teams, burning time re-aligning context at every hop.
+- **Unstandardized skills cause uneven delivery**: Personal prompts and skills stay scattered on individual machines without team-level curation, so the same requirement produces wildly different quality across engineers.
+- **Fragmented models & harnesses create capability gaps**: Different people run different models, harnesses, and toolchains, leaving no consistent quality baseline.
+- **Cross-department silos amplify the gap**: As adoption expands across **Engineering, Product, QA, and Operations**, every team using its own isolated AI magnifies knowledge drift and conflicting definitions.
 
-## 🎯 Core Highlight: Skill Packs + Workflows for Enterprise AI Alignment
+That is why **`dsh-enterprise-hub`** is designed as an **Enterprise AI Hub** rather than just a multi-tenant shell — adding a complete governance layer directly inside DSH with zero external database or heavyweight infrastructure, driven by YAML as a single source of truth to unify shared context, curated skills, models, and permissions across the **entire requirement lifecycle**.
 
-The hardest part of enterprise AI adoption is **cognitive fragmentation** — product, engineering, QA, and operations each run inconsistent prompts, while local IDE agents drift away from shared organizational rules and codebases.
+## 🎯 Core Highlight: End-to-End Requirement-Lifecycle Alignment via One Hub
 
-`dsh-enterprise-hub` unifies scattered individual habits into governed organizational workflows:
+`dsh-enterprise-hub` converges scattered individual AI usage into governed organizational capabilities through **Web Hub Skill Packs + Local Workflow Distribution + Department Policies**:
 
-- **Web Hub · Requirement-Lifecycle Skill Packs (`skillPacks`)**: Define standardized stage packs in `access-policy.yaml` (e.g., **Business Research → PRD Pre-Review → Release Check → Incident Analysis → Data Analytics → Smart BI**). Each pack binds curated instructions, underlying Skills, credential gates, whitelist checks, and shared-repo sync rules — automatically synchronized between frontend UI and backend enforcement.
+- **Web Hub · Requirement-Lifecycle Skill Packs (`skillPacks`)**: Centrally define and curate stage packs in `access-policy.yaml` (e.g., **Business Research → PRD Pre-Review → Release Check → Incident Analysis → Data Analytics → Smart BI**). Each pack binds curated instructions, underlying Skills, credential gates, whitelist checks, and shared-repo sync rules — automatically synchronized between frontend UI and backend enforcement.
 - **Local Agents · Workflow Onboarding & Skill Distribution (`workflows` + `/.well-known/skills`)**: Admins declare standardized team engineering/review/delivery workflows in `extensions.yaml`. Users open **Personal Settings → Workflows**, enter their local paths, and copy a ready-to-run setup prompt for local agents (Codex / Claude Code / DSH). Combined with personal API Tokens (**Tokens** tab) and `POST /api/v1/chat`, local agents query the hub under the employee's real department permissions.
-- **Role-Aware Context Alignment**: Combine global security guardrails with department-level prompts (technical implementation details for engineering vs. plain business language for non-technical teams) on top of the same source of truth.
+- **Shared Context Foundation · Role-Aware Alignment**: Combine global security guardrails, a single shared knowledge/code foundation, and department-level prompts (technical implementation details for engineering vs. plain business language for non-technical teams) so every department collaborates on the same source of truth.
 
 <p align="center">
   <img src="assets/demo-settings.png" alt="DSH Enterprise Hub — Personal Settings & Workflows Management (Account / Tokens / Workflows / Whitelist)" width="100%">
@@ -165,6 +168,62 @@ See [cordis.patch.example.yml](./cordis.patch.example.yml) for the full referenc
 
 Restart `dsh web`, and visitors will be redirected to your Feishu / Lark sign-in flow.
 
+### 4. Deploy to a Team Server (Production)
+
+To host the hub for your whole team on a Linux server (4 vCPU / 8 GB RAM+ with Node.js 22+, Docker, and Nginx):
+
+1. **Prepare workspaces and the tenant sandbox image**:
+   ```bash
+   mkdir -p ~/dsh-shared-workspace ~/dsh-tenant-workspaces
+   # Clone your shared read-only docs/code repos into ~/dsh-shared-workspace
+   # Build the base sandbox image when tenantDockerRuntime is enabled:
+   docker build -t dsh-tenant-base:latest ~/.dsh/profiles/web/node_modules/dsh-enterprise-hub/docker
+   ```
+2. **Run `dsh web` under `systemd`** (bind to `127.0.0.1:3080` behind a reverse proxy; `Restart=always` also enables seamless admin-triggered restarts):
+   ```ini
+   # /etc/systemd/system/dsh-web.service
+   [Unit]
+   Description=DSH Enterprise Hub Web Service
+   After=network-online.target docker.service
+
+   [Service]
+   Type=simple
+   User=<service-user>
+   WorkingDirectory=/home/<service-user>
+   ExecStart=/usr/bin/env dsh web --host 127.0.0.1 --port 3080
+   Restart=always
+   RestartSec=3
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+   ```bash
+   sudo systemctl daemon-reload && sudo systemctl enable --now dsh-web
+   ```
+3. **Configure Nginx HTTPS + WebSocket reverse proxy** (and set `publicBaseUrl: https://ai.example.com` in `base.yaml`):
+   ```nginx
+   server {
+       listen 443 ssl http2;
+       server_name ai.example.com;
+       client_max_body_size 100m;
+
+       location / {
+           proxy_pass http://127.0.0.1:3080;
+           proxy_http_version 1.1;
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection "upgrade";
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-Host $host;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_read_timeout 3600s;
+       }
+   }
+   ```
+4. **Finalize OAuth callback & admin**:
+   * Set the Feishu/Lark redirect URL to `https://ai.example.com/api/auth/lark/callback`;
+   * Sign in once, add your `<tenantKey>:<openId>` to `administratorUsers` in `base.yaml`, and run `sudo systemctl restart dsh-web`.
+
 ## 🗂 Architecture
 
 ```mermaid
@@ -200,6 +259,7 @@ flowchart LR
 | `workflows` | `[]` | Personal Settings "Workflows" tab with guided setup commands for local agents |
 | `tokenOnboarding` | `enabled: true` | Personal API Token management, skill install command templates, and example prompts |
 | `wellKnownSkills` | `enabled: false` | Whitelisted static skill distribution via `/.well-known/skills` |
+| `bundledSkills` | `true` | Enable the 9 bundled open-source lifecycle skills as fallback (`false` if your company exclusively maintains its own private skills) |
 | `gitSync` | `enabled: false` | Concurrent pre-session Git sync for shared read-only repositories |
 | `tenantDockerRuntime` | `enabled: true` | Resource caps, read-only Skills mount, `extraEnv`, `extraSkillHelperFiles`, and `larkCliProxy` |
 
@@ -218,9 +278,12 @@ Full examples: [cordis.patch.example.yml](./cordis.patch.example.yml) · [config
 ## 🩹 FAQ
 
 <details>
-<summary>Are Skill Packs and Workflows bundled, or do we configure our own?</summary>
+<summary>Are Skill Packs and Workflows bundled? Will they conflict with our company's private skills?</summary>
 
-**You configure your own.** This plugin provides the multi-tenant governance engine, UI integration, policy gates, and distribution framework — not company-specific business skills. Follow [config/example](./config/example) and [config/access-policy.example.yaml](./config/access-policy.example.yaml) to define your team's `skillPacks` in `access-policy.yaml` and `workflows` in `extensions.yaml`; frontend entry points and backend checks stay automatically in sync.
+**Yes — 9 sanitized lifecycle skills work out of the box as soon as you install the plugin (no extra download step needed), using a strict "Private Override > Open-Source Fallback" layering model.**
+
+- **Works immediately on install**: See [`skills/`](./skills/README.md) (`dsh-hub-client`, `hub-business-research`, `hub-prd-draft`, `hub-requirement-prereview`, `hub-test-case`, `hub-backend-workflow`, `hub-junit-runner`, `hub-release-check`, `hub-incident-analysis`) paired with [config/example](./config/example). Running `npx skills add 0xtangping/dsh-enterprise-hub -g -y` is completely optional (only for standalone local trials without the hub or pulling a local copy to customize).
+- **Zero-conflict dual-track development**: Built-in skills use the `hub-*` / `dsh-hub-client` namespace and register at bundled fallback priority across the DSH host, tenant Docker sandboxes, and `/.well-known/skills`. Your existing private skills need zero renaming, placing a same-named skill in your company directory overrides the default, and teams maintaining their own full skill set can set `bundledSkills: false` in `base.yaml` to turn off bundled skills completely.
 
 </details>
 

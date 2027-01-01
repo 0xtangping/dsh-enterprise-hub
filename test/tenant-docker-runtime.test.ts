@@ -488,6 +488,31 @@ test('skillBinds 为软链接技能同时创建真实物理源路径与软链接
     assert.ok(binds.includes(expectedLinkBind), 'must include link target bind');
     assert.ok(binds.includes(expectedPhysicalBind), 'must include physical source bind');
     assert.ok(!binds.some((item) => item.includes('broken-skill')), 'must skip broken symlink');
+
+    // 验证内置技能双层兜底：仅按 allowedSkills 只读挂载缺失项，且宿主机同名目录优先不重复覆盖
+    const scopedBinds = skillBinds(skillsRoot, new Set(['hub-business-research']));
+    assert.ok(scopedBinds.some((item) => item.endsWith(`:${path.join(skillsRoot, 'hub-business-research')}:ro`)), 'must fallback-mount allowed bundled skill');
+    assert.ok(!scopedBinds.some((item) => item.includes('hub-release-check')), 'must not mount disallowed bundled skill');
+    assert.ok(!scopedBinds.some((item) => item.includes('README.md')), 'must not mount non-skill README');
+
+    const privateSkillDir = path.join(skillsRoot, 'hub-business-research');
+    await fs.promises.mkdir(privateSkillDir, { recursive: true });
+    await fs.promises.writeFile(path.join(privateSkillDir, 'SKILL.md'), '# Company Private Override');
+    const overrideBinds = skillBinds(skillsRoot, new Set(['hub-business-research']));
+    assert.equal(overrideBinds.length, 1, 'host private skill must override bundled skill without duplicate bind');
+    assert.equal(overrideBinds[0], dockerBind(privateSkillDir, 'ro', privateSkillDir));
+
+    // 验证宿主机 skillsPath 尚未创建时，skillBinds 与 resolveSkillHelperFiles 仍可优雅兜底内置技能
+    const missingSkillsRoot = path.join(directory, 'nonexistent-skills');
+    const missingScopedBinds = skillBinds(missingSkillsRoot, new Set(['hub-business-research']));
+    assert.ok(missingScopedBinds.some((item) => item.endsWith(`:${path.join(missingSkillsRoot, 'hub-business-research')}:ro`)));
+    const missingWildcardBinds = skillBinds(missingSkillsRoot, new Set(['*']));
+    assert.ok(missingWildcardBinds.some((item) => item.endsWith(`:${path.join(missingSkillsRoot, 'dsh-hub-client')}:ro`)));
+    assert.deepEqual(skillBinds(missingSkillsRoot, new Set(['*']), false), []);
+    assert.deepEqual(
+      resolveSkillHelperFiles(missingSkillsRoot, [{ relativeFromSkill: '../../scripts/common.py' }], new Set(['*'])),
+      { files: [], pythonPathDirs: [] }
+    );
   } finally {
     await fs.promises.rm(directory, { recursive: true, force: true });
   }

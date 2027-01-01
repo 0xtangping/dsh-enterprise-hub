@@ -14,6 +14,9 @@ uploadQuotaBytes: 104857600
 # 反向代理/公网域名（未填写时支持根据 X-Forwarded-Host 动态嗅探）
 # publicBaseUrl: https://ai.example.com
 
+# 是否启用插件内置的 9 个开源全生命周期技能兜底（默认 true；企业已有独立命名私有技能集时可设为 false）
+bundledSkills: true
+
 primaryCredential:
   enabled: true
   required: true

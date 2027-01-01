@@ -2,7 +2,25 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { LarkPrincipal } from '../types.ts';
+
+/**
+ * 解析插件内置开源 skills 目录的规范物理路径（同时兼容 src/ 测试态与 lib/ 打包态）。
+ */
+export function resolveBuiltinSkillsDir(): string | null {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  for (let depth = 0; depth < 4; depth += 1) {
+    const candidate = path.join(dir, 'skills');
+    if (fs.existsSync(path.join(dir, 'package.json')) && fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+      return fs.realpathSync(candidate);
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
 
 /**
  * Expands leading tilde (~/ or ~\) in a path to the provided or default home directory.

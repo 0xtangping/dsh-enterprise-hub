@@ -51,7 +51,7 @@ import { TenantContainerManager } from './runtime/tenant-container-manager.ts';
 import { AccessPolicy, type AccessPolicyConfig } from './server/access-policy.ts';
 import { ApiTokenStore } from './server/api-tokens.ts';
 import { ChatApiService } from './server/chat-api-service.ts';
-import { registerWellKnownSkillRoutes } from './server/well-known-skill.ts';
+import { registerBundledSkillProvider, registerWellKnownSkillRoutes } from './server/well-known-skill.ts';
 import { UserDirectoryStore, WhitelistStore } from './server/whitelist.ts';
 import { GitSyncService } from './server/git-sync-service.ts';
 import {
@@ -105,6 +105,8 @@ export interface LarkPluginConfig extends WorkspacePolicyConfig {
   workflows?: WorkflowItemConfig[];
   tokenOnboarding?: TokenOnboardingConfig;
   wellKnownSkills?: WellKnownSkillsConfig;
+  /** 是否启用插件内置的 9 个开源全生命周期技能兜底（默认 true；企业已有独立命名私有技能集时可设为 false）。 */
+  bundledSkills?: boolean;
   gitSync?: GitSyncConfig;
   sessionSecret?: string;
   userCredentialPath?: string;
@@ -196,9 +198,13 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
     taskTimeoutMs: config.chatTaskTimeoutMs
   });
 
+  const useBundledSkills = config.bundledSkills !== false;
+  const tenantDockerConfig = config.tenantDockerRuntime
+    ? { ...config.tenantDockerRuntime, bundledSkills: config.tenantDockerRuntime.bundledSkills ?? useBundledSkills }
+    : (useBundledSkills ? undefined : { bundledSkills: false });
   const tenantContainerManager = new TenantContainerManager(
     workspacePolicy,
-    config.tenantDockerRuntime,
+    tenantDockerConfig,
     undefined,
     accessPolicy,
     extraCredentialConfigs
@@ -206,7 +212,7 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
   const disposeTenantRuntime = installTenantDockerRuntime(
     ctx,
     workspacePolicy,
-    config.tenantDockerRuntime,
+    tenantDockerConfig,
     tenantContainerManager,
     accessPolicy,
     extraCredentialRuntimeEntries
@@ -326,7 +332,10 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
       }));
       disposers.push(chatApiService.attachConnection(innerCtx.connection));
       disposers.push(chatApiService.registerRoutes(directAwareWebServer));
-      disposers.push(registerWellKnownSkillRoutes(directAwareWebServer, config.wellKnownSkills));
+      disposers.push(registerWellKnownSkillRoutes(
+        directAwareWebServer,
+        config.wellKnownSkills ? { ...config.wellKnownSkills, bundledSkills: useBundledSkills } : undefined
+      ));
       disposers.push(installWebAuthentication(
         innerCtx.webServer,
         credentialStore,
@@ -354,6 +363,7 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
   });
 
   ctx.inject(['typertGateway', 'sessions', 'permissionPresets', 'agentDefaultModel', 'systemPrompt', 'skills'], (innerCtx: any) => {
+    const disposeBundledSkills = useBundledSkills ? registerBundledSkillProvider(innerCtx.skills) : () => {};
     const originalSkillList = innerCtx.skills?.list;
     const originalSkillGet = innerCtx.skills?.get;
     if (typeof originalSkillList === 'function' && typeof originalSkillGet === 'function') {
@@ -393,6 +403,7 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
       disposeCredentialApi();
       if (innerCtx.skills?.list && originalSkillList) innerCtx.skills.list = originalSkillList;
       if (innerCtx.skills?.get && originalSkillGet) innerCtx.skills.get = originalSkillGet;
+      disposeBundledSkills();
       await disposeHiddenPolicy();
       disposePropagation();
       dispose();
