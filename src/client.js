@@ -12,6 +12,8 @@ window.__ModuleLoader__.load({
     const EXTRA_CREDENTIAL_ENDPOINT = '/api/auth/extra-credential';
     const API_TOKENS_ENDPOINT = '/api/auth/api-tokens';
     const WHITELIST_ENDPOINT = '/api/auth/whitelist';
+    const MANAGED_CONFIG_ENDPOINT = '/api/auth/admin/managed-config';
+    const MANAGED_CONFIG_RESET_ENDPOINT = '/api/auth/admin/managed-config/reset';
     const UPLOAD_ENDPOINT = '/api/auth/workspace-upload';
     const INDEPENDENT_WORKSPACE_DIRECTORY_ENDPOINT = '/api/auth/independent-workspace-directory';
     const SKILL_PACK_ENDPOINT = '/api/auth/skill-pack';
@@ -156,6 +158,10 @@ window.__ModuleLoader__.load({
       '.dsh-token-form{display:grid;gap:10px} .dsh-token-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px} .dsh-token-field{display:grid;gap:4px;font-size:12px;color:var(--dsw-alias-label-secondary)} .dsh-token-select{width:100%;height:36px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:0 28px 0 12px;background:var(--dsw-alias-bg-base) url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 12 12%22 fill=%22none%22 stroke=%22%236b7280%22 stroke-width=%221.5%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M3 4.5L6 7.5L9 4.5%22/%3E%3C/svg%3E") no-repeat right 10px center;color:var(--dsw-alias-label-primary);font:inherit;appearance:none;-webkit-appearance:none;outline:none} .dsh-personal-input:focus,.dsh-token-select:focus{outline:none!important;border-color:var(--dsw-alias-border-selected,#0c73ed)!important;box-shadow:0 0 0 2px color-mix(in srgb,#0c73ed 14%,transparent)} .dsh-token-created{margin:10px 0 12px;padding:12px;border:1px solid color-mix(in srgb,#16a34a 45%,var(--dsw-alias-border-l2));border-radius:12px;background:color-mix(in srgb,#16a34a 8%,var(--dsw-alias-bg-base));display:grid;gap:10px} .dsh-token-created-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)} .dsh-token-created-value{padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-base);font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:12px;line-height:18px;word-break:break-all;user-select:all} .dsh-token-agent-box{display:grid;gap:6px;padding-top:8px;border-top:1px dashed var(--dsw-alias-border-l2)} .dsh-token-agent-prompt{padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-base);font-size:12px;line-height:19px;color:var(--dsw-alias-label-primary);word-break:break-word;user-select:all} .dsh-token-list{display:grid;gap:8px;margin-top:12px} .dsh-token-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base)} .dsh-token-item-main{min-width:0;flex:1;display:grid;gap:3px} .dsh-token-item-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .dsh-token-item-name{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere} .dsh-token-badge{padding:1px 7px;border-radius:999px;font-size:11px;line-height:16px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)} .dsh-token-badge[data-status=active]{background:color-mix(in srgb,#16a34a 15%,transparent);color:#15803d} .dsh-token-badge[data-status=revoked]{background:color-mix(in srgb,#dc2626 14%,transparent);color:#b91c1c} .dsh-token-item-meta{font-size:11.5px;line-height:17px;color:var(--dsw-alias-label-secondary);font-family:var(--dsw-font-mono,ui-monospace,monospace);overflow-wrap:anywhere} .dsh-token-revoke{flex:none;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer} .dsh-token-revoke:hover:not(:disabled){border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)} .dsh-token-revoke[data-confirm=true]{border-color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-state-error-primary);color:#fff} .dsh-token-empty{margin:10px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary)}',
       '.dsh-help-dialog{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483647;width:800px;max-width:calc(100vw - 48px);max-height:calc(100vh - 48px);overflow:auto;box-sizing:border-box;padding:24px 28px;border:1px solid var(--dsw-alias-border-l2);border-radius:24px;background:var(--dsw-alias-bg-layer-2,Canvas);color:var(--dsw-alias-label-primary,CanvasText);box-shadow:var(--dsw-shadow-lv3,0 20px 40px rgba(0,0,0,.3));display:flex;flex-direction:column;gap:16px;font-size:13px;line-height:21px} .dsh-help-section{display:flex;flex-direction:column;gap:8px} .dsh-help-section-title{margin:0;font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary)} .dsh-help-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px} .dsh-help-card{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1)} .dsh-help-card-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap} .dsh-help-card-title{font-size:13.5px;font-weight:600;color:var(--dsw-alias-label-primary)} .dsh-help-card-tag{font-size:12px;color:var(--dsw-alias-label-secondary)} .dsh-help-meta{margin:0;color:var(--dsw-alias-label-secondary)} .dsh-help-meta strong{color:var(--dsw-alias-label-primary);font-weight:600} .dsh-help-example{margin:2px 0;padding:7px 10px;border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:19px;overflow-wrap:anywhere} .dsh-help-footer{margin:0;color:var(--dsw-alias-label-secondary);font-size:12.5px} @media (max-width:640px){.dsh-help-grid{grid-template-columns:1fr}}',
       '.dsh-workflow-stack{display:grid;gap:12px} .dsh-workflow-inputs{display:grid;grid-template-columns:minmax(72px,.75fr) minmax(0,1fr) minmax(0,1fr);gap:8px} .dsh-workflow-inputs .dsh-personal-input{height:34px;padding:0 8px;font-size:12px} @media (max-width:680px){.dsh-workflow-inputs{grid-template-columns:1fr}}',
+      '.dsh-admin-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap} .dsh-admin-row-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap} .dsh-admin-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px} @media (max-width:680px){.dsh-admin-grid2{grid-template-columns:1fr}}',
+      '.dsh-admin-textarea{box-sizing:border-box;width:100%;min-height:84px;padding:8px 10px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.5;resize:vertical} .dsh-admin-select{box-sizing:border-box;height:36px;padding:0 10px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}',
+      '.dsh-admin-chip-group{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px} .dsh-admin-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer;user-select:none} .dsh-admin-chip[data-selected="true"]{border-color:#2563eb;background:color-mix(in srgb,#2563eb 12%,transparent);color:var(--dsw-alias-label-primary);font-weight:500} .dsh-admin-chip-src{font-size:10px;opacity:.75}',
+      '.dsh-admin-matrix-row{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}',
       '.dsh-personal-settings{position:relative;z-index:1;display:grid;grid-template-columns:188px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"title header" "nav options";width:800px;height:min(680px,calc(100vh - 2 * max(24px,var(--dsh-frame-overlay-top,24px))));max-width:calc(100vw - 48px);border-radius:var(--dsw-radius-panel,24px);overflow:hidden;background:var(--dsw-alias-bg-layer-2,Canvas);box-shadow:var(--dsw-elevation-prominent,var(--dsw-shadow-lv3,0 20px 40px rgba(0,0,0,.3)));color:var(--dsw-alias-label-primary,CanvasText);font-size:14px;line-height:22px} .dsh-personal-nav-title{grid-area:title;padding:22px 12px 8px 24px;font-size:16px;line-height:24px;font-weight:500;color:var(--dsw-alias-label-primary)} .dsh-personal-nav{grid-area:nav;min-width:0;min-height:0;display:flex;flex-direction:column;padding:10px 12px 16px;box-sizing:border-box} .dsh-personal-nav-list{display:flex;flex-direction:column;gap:4px;min-height:0;overflow-y:auto} .dsh-personal-nav-cell{display:flex;align-items:center;gap:8px;width:100%;height:40px;padding:9px 14px 9px 12px;box-sizing:border-box;border:0;border-radius:var(--dsw-radius-md,12px);background:transparent;cursor:pointer;font-family:inherit;font-size:14px;line-height:22px;font-weight:400;color:var(--dsw-alias-label-primary);text-align:left} .dsh-personal-nav-cell:hover{background:var(--dsw-alias-interactive-bg-hover)} .dsh-personal-nav-cell[data-active=true]{background:var(--dsw-specific-sidebar-nav-item-active,var(--dsw-alias-interactive-bg-hover));font-weight:500} .dsh-personal-nav-icon{display:inline-flex;flex:none;color:var(--dsw-alias-label-secondary)} .dsh-personal-nav-cell[data-active=true] .dsh-personal-nav-icon{color:var(--dsw-alias-label-primary)} .dsh-personal-settings-header{grid-area:header;display:flex;align-items:center;justify-content:space-between;gap:8px;height:54px;padding:20px 14px 8px 24px;box-sizing:border-box} .dsh-personal-settings-heading{margin:0;font-size:15px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary)} .dsh-personal-settings-body{grid-area:options;min-width:0;min-height:0;padding:10px 24px 24px;overflow-y:auto;display:flex;flex-direction:column;gap:16px;box-sizing:border-box} .dsh-token-scenes{margin-top:20px;display:grid;gap:10px} .dsh-token-scenes-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap} .dsh-token-scenes-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)} .dsh-token-scenes-steps{font-size:12px;color:var(--dsw-alias-label-secondary)} .dsh-token-scene-list{display:grid;gap:8px} .dsh-token-scene-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base)} .dsh-token-scene-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1} .dsh-token-scene-tag{flex:none;min-width:82px;box-sizing:border-box;text-align:center;padding:1px 7px;border-radius:6px;background:color-mix(in srgb,#0c73ed 10%,transparent);color:#0c73ed;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap} .dsh-token-scene-text{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary);min-width:0} @media (max-width:760px){.dsh-personal-settings{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"title header" "nav nav" "options options";height:min(92vh,720px)} .dsh-personal-nav{padding:4px 16px 8px} .dsh-personal-nav-list{flex-direction:row;overflow-x:auto} .dsh-personal-nav-cell{width:auto;flex:none;height:36px;padding:0 12px} .dsh-personal-settings-header{padding:18px 14px 4px 8px;height:auto} .dsh-personal-settings-heading{display:none} .dsh-personal-settings-body{padding:6px 16px 16px}}',
       '.dsh-tenant-sidebar-brand-mark{display:inline-flex;align-items:center;justify-content:center;color:#0c73ed} .dsh-tenant-sidebar-brand-mark svg{display:block;width:24px;height:24px} .dsh-tenant-sidebar-brand-name{color:#0c73ed;font-size:16px;font-weight:700;line-height:20px;letter-spacing:.01em;white-space:nowrap}',
       '[data-dsh-default-workspace=true]{display:flex!important;align-items:center!important;box-sizing:border-box!important;width:100%!important;min-width:0!important;border-left:3px solid #0c73ed!important;background:color-mix(in srgb,#0c73ed 10%,transparent)!important;white-space:nowrap!important}',
@@ -164,7 +170,7 @@ window.__ModuleLoader__.load({
       '.dsh-upload-header-slot{display:inline-flex;flex:none;align-items:center;justify-content:center;width:28px;height:28px;margin-left:auto}\n.dsh-upload-header-slot+div{margin-left:0!important}',
       '.dsh-upload-header-slot .dsh-upload-trigger{width:28px;height:28px} .dsh-upload-form,.dsh-workspace-form{display:grid;gap:12px} .dsh-upload-label{display:grid;gap:6px;color:var(--dsw-alias-label-secondary);font-size:12px} .dsh-upload-select,.dsh-upload-file{width:100%;min-height:38px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:8px 10px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit} .dsh-upload-quota{font-size:12px;color:var(--dsw-alias-label-secondary)}',
       '.dsh-skill-packs{display:grid;gap:8px;width:100%;box-sizing:border-box;margin:10px 0 14px;padding:0;border:0;background:transparent}',
-      '.dsh-skill-pack-grid{display:flex;flex-wrap:nowrap;justify-content:center;gap:10px;width:100%}',
+      '.dsh-skill-pack-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 10px;width:100%}',
       '.dsh-skill-pack{position:relative;display:inline-flex;flex:none;height:38px;box-sizing:border-box;align-items:center;justify-content:center;gap:6px;border:1px solid color-mix(in srgb,#0c73ed 24%,var(--dsw-alias-border-l2));border-radius:999px;padding:0 16px;background:transparent;color:#0c73ed;cursor:pointer;transition:border-color 120ms ease,box-shadow 120ms ease,background-color 120ms ease,transform 120ms ease}',
       '.dsh-skill-pack:hover:not(:disabled):not([data-upcoming=true]){border-color:#0c73ed;background:transparent;transform:translateY(-1px)} .dsh-skill-pack:focus-visible{outline:0;box-shadow:0 0 0 2px color-mix(in srgb,#0c73ed 28%,transparent)} .dsh-skill-pack[data-selected=true]{border-color:#0c73ed;background:color-mix(in srgb,#0c73ed 6%,transparent);box-shadow:inset 0 0 0 1px #0c73ed} .dsh-skill-pack[data-selected=true] .dsh-skill-pack-label{color:#0c73ed;font-weight:600}',
       '.dsh-skill-pack:disabled,.dsh-skill-pack[data-upcoming=true]{cursor:default} .dsh-skill-pack[data-upcoming=true]{border-color:color-mix(in srgb,#0c73ed 12%,var(--dsw-alias-border-l2))} .dsh-skill-pack[data-upcoming=true] .dsh-skill-pack-icon,.dsh-skill-pack[data-upcoming=true] .dsh-skill-pack-label{opacity:.48;filter:saturate(.65)}',
@@ -174,11 +180,11 @@ window.__ModuleLoader__.load({
       '.dsh-skill-pack-icon{display:block;width:17px;height:17px;flex:none;color:#0c73ed}',
       '.dsh-skill-pack-label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:17px;white-space:nowrap}',
       '.dsh-skill-pack-status{margin:0;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px;text-align:center} .dsh-skill-pack-status[data-required=true]{color:#0c73ed;font-weight:600} .dsh-skill-pack-status[data-error=true]{color:var(--dsw-alias-state-error-primary,#d03050)}',
-      '@media (max-width:760px){.dsh-skill-pack-grid{justify-content:safe center;overflow-x:auto;padding-bottom:2px;scrollbar-width:thin}.dsh-skill-pack[data-tooltip]::before,.dsh-skill-pack[data-tooltip]::after{display:none}}',
+      '@media (max-width:760px){.dsh-skill-pack[data-tooltip]::before,.dsh-skill-pack[data-tooltip]::after{display:none}}',
       'button[data-dsh-default-permission=true]{pointer-events:none!important;gap:4px;opacity:1!important;color:var(--dsw-alias-label-secondary)!important} button[data-dsh-default-permission=true]>*{display:none!important} button[data-dsh-default-permission=true]::after{content:"Read only";display:inline-block;white-space:nowrap}',
       'html.dsh-lark-ordinary.dsh-lark-default-readonly [data-rightbar-col],\nhtml.dsh-lark-ordinary.dsh-lark-default-readonly [data-side="rightbar"],\nhtml.dsh-lark-ordinary.dsh-lark-default-readonly [data-conversation-header-corner],\nhtml.dsh-lark-ordinary.dsh-lark-default-readonly [data-sidebar-right-expand]{display:none!important}',
       'html.dsh-lark-ordinary [data-dsh-ssh-entry],\nhtml.dsh-lark-ordinary [class*="panelList"]{display:none!important}',
-      '.dsh-skill-pack-portal{width:min(100%,780px);margin-inline:auto}',
+      '.dsh-skill-pack-portal{width:100%;margin-inline:auto}',
       'button[aria-haspopup="menu"] [data-model-id] [class*="badge"]:not([class*="badgedName"]){display:none!important}',
       '@media (prefers-reduced-motion:reduce){.dsh-personal-trigger,.dsh-skill-pack{transition:none}}'
     ].join('\n');
@@ -345,10 +351,10 @@ window.__ModuleLoader__.load({
           setCopiedKey(key);
           setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 2000);
         } else {
-          setMessage({ error: false, text: fallbackHint || '当前环境不支持自动复制，请选中上方内容手动复制' });
+          setMessage?.({ error: false, text: fallbackHint || '当前环境不支持自动复制，请选中上方内容手动复制' });
         }
       } catch {
-        setMessage({ error: false, text: fallbackHint || '自动复制失败，请选中上方内容手动复制' });
+        setMessage?.({ error: false, text: fallbackHint || '自动复制失败，请选中上方内容手动复制' });
       }
     }
 
@@ -692,20 +698,104 @@ window.__ModuleLoader__.load({
       return defaults;
     }
 
-    function WorkflowsCard({ active, user, workflows = [], publicBaseUrl }) {
+    const SKILL_PACK_ICON_OPTIONS = [
+      { value: 'research', label: '调研 (research)' },
+      { value: 'prereview', label: '预审 (prereview)' },
+      { value: 'release', label: '上线 (release)' },
+      { value: 'incident', label: '故障 (incident)' },
+      { value: 'sensors', label: '分析 (sensors)' },
+      { value: 'data', label: '数据 (data)' },
+      { value: 'log', label: '用例/日志 (log)' },
+      { value: 'default', label: '默认 (default)' }
+    ];
+
+    function toggleListItem(list, value) {
+      return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
+    }
+
+    async function requestManagedConfig(method, endpoint, body) {
+      const res = await fetch(endpoint, {
+        method,
+        cache: 'no-store',
+        credentials: 'same-origin',
+        ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
+      });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok && Boolean(data?.ok), data };
+    }
+
+    function SkillPickerField({ label, selected, availableSkills, customValue, onCustomChange, onToggle, onAddCustom, onRemoveExtra }) {
+      return h('div', { className: 'dsh-token-field', style: { marginBottom: 10 } },
+        h('span', null, label),
+        h('div', { className: 'dsh-admin-chip-group' },
+          availableSkills.map((sk) => h('button', {
+            key: sk.name,
+            type: 'button',
+            className: 'dsh-admin-chip',
+            'data-selected': selected.includes(sk.name) ? 'true' : 'false',
+            title: sk.description || sk.name,
+            onClick: () => onToggle(sk.name)
+          }, sk.name, h('span', { className: 'dsh-admin-chip-src' }, sk.source === 'local' ? '本地' : '内置'))),
+          selected.filter((s) => !availableSkills.some((a) => a.name === s)).map((extra) => h('button', {
+            key: extra,
+            type: 'button',
+            className: 'dsh-admin-chip',
+            'data-selected': 'true',
+            onClick: () => onRemoveExtra(extra)
+          }, `${extra} ×`))
+        ),
+        h('div', { className: 'dsh-admin-row-actions', style: { marginTop: 6 } },
+          h('input', {
+            className: 'dsh-personal-input',
+            style: { flex: '1 1 180px', height: 32, fontSize: 12 },
+            type: 'text',
+            value: customValue,
+            placeholder: '手动追加 Skill 名称（可选）',
+            onChange: (e) => onCustomChange(e.target.value)
+          }),
+          h('button', { type: 'button', className: 'dsh-personal-button', style: { height: 32, fontSize: 12 }, onClick: onAddCustom }, '添加')
+        )
+      );
+    }
+
+    function WorkflowsCard({ active, user, isAdmin = false, workflows = [], publicBaseUrl, onConfigChanged }) {
       const defaultAuthor = deriveDefaultAuthor(user);
       const [configs, setConfigs] = React.useState(() => Object.fromEntries(
         workflows.map((wf) => [wf.id, loadWorkflowConfig(wf, defaultAuthor)])
       ));
       const [copiedKey, setCopiedKey] = React.useState(null);
       const [message, setMessage] = React.useState(null);
+      const [adminMeta, setAdminMeta] = React.useState(null);
+      const [editingDraft, setEditingDraft] = React.useState(null);
+      const [customSkill, setCustomSkill] = React.useState('');
+      const [customDept, setCustomDept] = React.useState('');
+      const [saving, setSaving] = React.useState(false);
+      const [confirmDeleteId, setConfirmDeleteId] = React.useState(null);
+      const [confirmReset, setConfirmReset] = React.useState(false);
+
+      const loadAdminMeta = React.useCallback(async () => {
+        if (!isAdmin) return;
+        try {
+          const { ok, data } = await requestManagedConfig('GET', MANAGED_CONFIG_ENDPOINT);
+          if (ok) setAdminMeta(data);
+        } catch {}
+      }, [isAdmin]);
 
       React.useEffect(() => {
+        if (active && isAdmin) {
+          void loadAdminMeta();
+        }
         if (!active) {
           setCopiedKey(null);
           setMessage(null);
+          setConfirmDeleteId(null);
+          setConfirmReset(false);
         }
-      }, [active]);
+      }, [active, isAdmin, loadAdminMeta]);
+
+      const effectiveWorkflows = isAdmin && Array.isArray(adminMeta?.workflows) ? adminMeta.workflows : workflows;
+      const availableSkills = Array.isArray(adminMeta?.availableSkills) ? adminMeta.availableSkills : [];
+      const knownDepartments = Array.isArray(adminMeta?.knownDepartments) ? adminMeta.knownDepartments : [];
 
       const updateField = (workflow, field, value) => {
         setConfigs((current) => {
@@ -721,58 +811,803 @@ window.__ModuleLoader__.load({
         return copyToClipboard(key, text, setCopiedKey, setMessage, fallbackHint);
       };
 
+      const persistWorkflows = async (nextList, okText) => {
+        setSaving(true);
+        setMessage(null);
+        try {
+          const { ok, data } = await requestManagedConfig('PUT', MANAGED_CONFIG_ENDPOINT, { workflows: nextList });
+          if (!ok) {
+            setMessage({ error: true, text: data?.message || '保存工作流失败' });
+            return false;
+          }
+          setAdminMeta(data);
+          setEditingDraft(null);
+          setConfirmDeleteId(null);
+          setConfirmReset(false);
+          setMessage({ error: false, text: okText });
+          if (typeof onConfigChanged === 'function') await onConfigChanged();
+          return true;
+        } catch {
+          setMessage({ error: true, text: '网络异常，请稍后重试' });
+          return false;
+        } finally {
+          setSaving(false);
+        }
+      };
+
+      const openCreateDraft = () => {
+        setMessage(null);
+        setCustomSkill('');
+        setCustomDept('');
+        setEditingDraft({
+          isNew: true,
+          id: '',
+          name: '',
+          summary: '',
+          skills: [],
+          departments: [],
+          defaultCodeDir: '~/code',
+          defaultWorktreeDir: '~/code/worktrees',
+          configCommandTemplate: '',
+          promptTemplate: ''
+        });
+      };
+
+      const openEditDraft = (wf) => {
+        setMessage(null);
+        setCustomSkill('');
+        setCustomDept('');
+        setEditingDraft({
+          isNew: false,
+          id: wf.id,
+          name: wf.name || '',
+          summary: wf.summary || '',
+          skills: Array.isArray(wf.skills) ? [...wf.skills] : [],
+          departments: Array.isArray(wf.departments) ? [...wf.departments] : [],
+          defaultCodeDir: wf.defaultCodeDir || '~/code',
+          defaultWorktreeDir: wf.defaultWorktreeDir || '~/code/worktrees',
+          configCommandTemplate: wf.configCommandTemplate || '',
+          promptTemplate: wf.promptTemplate || ''
+        });
+      };
+
+      const saveDraft = async () => {
+        if (!editingDraft) return;
+        const id = editingDraft.id.trim();
+        const name = editingDraft.name.trim();
+        if (!id || !name) {
+          setMessage({ error: true, text: '请填写工作流 ID 和名称' });
+          return;
+        }
+        const entry = {
+          id,
+          name,
+          summary: editingDraft.summary.trim(),
+          skills: editingDraft.skills,
+          ...(editingDraft.departments.length > 0 ? { departments: editingDraft.departments } : {}),
+          ...(editingDraft.defaultCodeDir.trim() ? { defaultCodeDir: editingDraft.defaultCodeDir.trim() } : {}),
+          ...(editingDraft.defaultWorktreeDir.trim() ? { defaultWorktreeDir: editingDraft.defaultWorktreeDir.trim() } : {}),
+          ...(editingDraft.configCommandTemplate.trim() ? { configCommandTemplate: editingDraft.configCommandTemplate.trim() } : {}),
+          ...(editingDraft.promptTemplate.trim() ? { promptTemplate: editingDraft.promptTemplate.trim() } : {})
+        };
+        const exists = effectiveWorkflows.some((w) => w.id === id);
+        if (editingDraft.isNew && exists) {
+          setMessage({ error: true, text: `工作流 ID "${id}" 已存在` });
+          return;
+        }
+        const nextList = editingDraft.isNew
+          ? [...effectiveWorkflows, entry]
+          : effectiveWorkflows.map((w) => (w.id === id ? entry : w));
+        await persistWorkflows(nextList, editingDraft.isNew ? '工作流已创建并同步至技能分发清单' : '工作流已更新并热生效');
+      };
+
+      const deleteWorkflow = async (id) => {
+        if (confirmDeleteId !== id) {
+          setConfirmDeleteId(id);
+          return;
+        }
+        await persistWorkflows(effectiveWorkflows.filter((w) => w.id !== id), '工作流已删除');
+      };
+
+      const resetWorkflows = async () => {
+        if (!confirmReset) {
+          setConfirmReset(true);
+          return;
+        }
+        setSaving(true);
+        setMessage(null);
+        try {
+          const res = await fetch(MANAGED_CONFIG_RESET_ENDPOINT, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope: 'workflows' })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data?.ok) {
+            setMessage({ error: true, text: data?.message || '重置失败' });
+            return;
+          }
+          setAdminMeta(data);
+          setEditingDraft(null);
+          setConfirmReset(false);
+          setMessage({ error: false, text: '已恢复为 YAML 默认工作流配置' });
+          if (typeof onConfigChanged === 'function') await onConfigChanged();
+        } catch {
+          setMessage({ error: true, text: '网络异常，请稍后重试' });
+        } finally {
+          setSaving(false);
+        }
+      };
+
       return h('div', { className: 'dsh-workflow-stack' },
-        workflows.map((workflow) => {
-          const config = configs[workflow.id] || loadWorkflowConfig(workflow, defaultAuthor);
-          const agentPrompt = buildWorkflowAgentPrompt(workflow, config, publicBaseUrl);
-          return h('div', { key: workflow.id, className: 'dsh-personal-card' },
-            h('div', { className: 'dsh-personal-card-title' },
-              h('span', null, workflow.name)
+        isAdmin && h('div', { className: 'dsh-personal-card' },
+          h('div', { className: 'dsh-admin-toolbar' },
+            h('div', null,
+              h('div', { style: { fontWeight: 600, fontSize: 13 } }, '管理员工作流管理'),
+              h('div', { className: 'dsh-personal-hint', style: { margin: '2px 0 0' } }, '保存后免重启生效，绑定的 Skills 自动并入 /.well-known/skills 分发白名单。')
             ),
-            h('p', { className: 'dsh-personal-hint', style: { marginBottom: 12 } }, workflow.summary),
-            h('div', { className: 'dsh-workflow-inputs' },
-              h('label', { className: 'dsh-token-field' },
-                h('span', null, '个人英文名'),
-                h('input', {
-                  className: 'dsh-personal-input',
-                  type: 'text',
-                  maxLength: 32,
-                  value: config.author,
-                  placeholder: 'alice',
-                  onChange: (event) => updateField(workflow, 'author', event.target.value)
-                })
-              ),
-              h('label', { className: 'dsh-token-field' },
-                h('span', null, '代码根目录'),
-                h('input', {
-                  className: 'dsh-personal-input',
-                  type: 'text',
-                  value: config.codeDir,
-                  placeholder: workflow.defaultCodeDir || DEFAULT_WORKFLOW_DIRS.codeDir,
-                  onChange: (event) => updateField(workflow, 'codeDir', event.target.value)
-                })
-              ),
-              h('label', { className: 'dsh-token-field' },
-                h('span', null, 'Worktree 目录'),
-                h('input', {
-                  className: 'dsh-personal-input',
-                  type: 'text',
-                  value: config.worktreeDir,
-                  placeholder: workflow.defaultWorktreeDir || DEFAULT_WORKFLOW_DIRS.worktreeDir,
-                  onChange: (event) => updateField(workflow, 'worktreeDir', event.target.value)
-                })
-              )
+            h('div', { className: 'dsh-admin-row-actions' },
+              h('button', { type: 'button', className: 'dsh-personal-button dsh-personal-primary', disabled: saving, onClick: openCreateDraft }, '+ 新增工作流'),
+              adminMeta?.hasOverrides?.workflows && h('button', {
+                type: 'button',
+                className: 'dsh-personal-button',
+                disabled: saving,
+                onClick: resetWorkflows
+              }, confirmReset ? '确认恢复 YAML 默认' : '恢复默认')
+            )
+          )
+        ),
+        isAdmin && editingDraft && h('div', { className: 'dsh-personal-card' },
+          h('div', { className: 'dsh-personal-card-title', style: { marginBottom: 10 } },
+            h('span', null, editingDraft.isNew ? '新增工作流' : `编辑工作流：${editingDraft.id}`),
+            h('button', { type: 'button', className: 'dsh-personal-button', onClick: () => setEditingDraft(null) }, '取消')
+          ),
+          h('div', { className: 'dsh-admin-grid2', style: { marginBottom: 10 } },
+            h('label', { className: 'dsh-token-field' },
+              h('span', null, '工作流 ID（小写字母/数字/-/_）'),
+              h('input', {
+                className: 'dsh-personal-input',
+                type: 'text',
+                disabled: !editingDraft.isNew,
+                value: editingDraft.id,
+                placeholder: 'backend-dev-workflow',
+                onChange: (e) => setEditingDraft((d) => ({ ...d, id: e.target.value }))
+              })
             ),
-            h('div', { className: 'dsh-personal-actions' },
+            h('label', { className: 'dsh-token-field' },
+              h('span', null, '工作流名称'),
+              h('input', {
+                className: 'dsh-personal-input',
+                type: 'text',
+                value: editingDraft.name,
+                placeholder: '后端研发标准工作流',
+                onChange: (e) => setEditingDraft((d) => ({ ...d, name: e.target.value }))
+              })
+            )
+          ),
+          h('label', { className: 'dsh-token-field', style: { marginBottom: 10 } },
+            h('span', null, '简介说明'),
+            h('input', {
+              className: 'dsh-personal-input',
+              type: 'text',
+              value: editingDraft.summary,
+              placeholder: '需求澄清 → 方案对齐 → 代码实现 → 独立评审 → 测试交付',
+              onChange: (e) => setEditingDraft((d) => ({ ...d, summary: e.target.value }))
+            })
+          ),
+          h(SkillPickerField, {
+            label: `关联 Skills（已选 ${editingDraft.skills.length} 个，自动并入静态分发）`,
+            selected: editingDraft.skills,
+            availableSkills,
+            customValue: customSkill,
+            onCustomChange: setCustomSkill,
+            onToggle: (name) => setEditingDraft((d) => ({ ...d, skills: toggleListItem(d.skills, name) })),
+            onRemoveExtra: (name) => setEditingDraft((d) => ({ ...d, skills: d.skills.filter((x) => x !== name) })),
+            onAddCustom: () => {
+              const val = customSkill.trim();
+              if (!val) return;
+              setEditingDraft((d) => ({ ...d, skills: d.skills.includes(val) ? d.skills : [...d.skills, val] }));
+              setCustomSkill('');
+            }
+          }),
+          h('div', { className: 'dsh-token-field', style: { marginBottom: 10 } },
+            h('span', null, '可见部门（留空表示全员可见；支持组织多层级向上回溯匹配）'),
+            h('div', { className: 'dsh-admin-chip-group' },
+              knownDepartments.map((dept) => h('button', {
+                key: dept,
+                type: 'button',
+                className: 'dsh-admin-chip',
+                'data-selected': editingDraft.departments.includes(dept) ? 'true' : 'false',
+                onClick: () => setEditingDraft((d) => ({ ...d, departments: toggleListItem(d.departments, dept) }))
+              }, dept)),
+              editingDraft.departments.filter((d) => !knownDepartments.includes(d)).map((extra) => h('button', {
+                key: extra,
+                type: 'button',
+                className: 'dsh-admin-chip',
+                'data-selected': 'true',
+                onClick: () => setEditingDraft((d) => ({ ...d, departments: d.departments.filter((x) => x !== extra) }))
+              }, `${extra} ×`))
+            ),
+            h('div', { className: 'dsh-admin-row-actions', style: { marginTop: 6 } },
+              h('input', {
+                className: 'dsh-personal-input',
+                style: { flex: '1 1 180px', height: 32, fontSize: 12 },
+                type: 'text',
+                value: customDept,
+                placeholder: '手动追加部门名（如 R&D）',
+                onChange: (e) => setCustomDept(e.target.value)
+              }),
               h('button', {
                 type: 'button',
-                className: 'dsh-personal-button dsh-personal-primary',
-                onClick: () => copyText(`${workflow.id}-prompt`, agentPrompt, '复制失败，请检查浏览器剪贴板权限')
-              }, copiedKey === `${workflow.id}-prompt` ? '已复制提示词' : '复制提示词到本地 Agent')
+                className: 'dsh-personal-button',
+                style: { height: 32, fontSize: 12 },
+                onClick: () => {
+                  const val = customDept.trim();
+                  if (!val) return;
+                  setEditingDraft((d) => ({ ...d, departments: d.departments.includes(val) ? d.departments : [...d.departments, val] }));
+                  setCustomDept('');
+                }
+              }, '添加')
             )
-          );
-        }),
-        hMsg(message)
+          ),
+          h('div', { className: 'dsh-admin-grid2', style: { marginBottom: 10 } },
+            h('label', { className: 'dsh-token-field' },
+              h('span', null, '默认代码根目录'),
+              h('input', {
+                className: 'dsh-personal-input',
+                type: 'text',
+                value: editingDraft.defaultCodeDir,
+                onChange: (e) => setEditingDraft((d) => ({ ...d, defaultCodeDir: e.target.value }))
+              })
+            ),
+            h('label', { className: 'dsh-token-field' },
+              h('span', null, '默认 Worktree 目录'),
+              h('input', {
+                className: 'dsh-personal-input',
+                type: 'text',
+                value: editingDraft.defaultWorktreeDir,
+                onChange: (e) => setEditingDraft((d) => ({ ...d, defaultWorktreeDir: e.target.value }))
+              })
+            )
+          ),
+          h('details', { style: { marginBottom: 12 } },
+            h('summary', { style: { cursor: 'pointer', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, '高级模板（配置命令模板 / 自定义提示词模板，选填）'),
+            h('div', { style: { display: 'grid', gap: 8, marginTop: 8 } },
+              h('label', { className: 'dsh-token-field' },
+                h('span', null, '配置命令模板（支持 {{configArgs}}）'),
+                h('input', {
+                  className: 'dsh-personal-input',
+                  type: 'text',
+                  value: editingDraft.configCommandTemplate,
+                  placeholder: 'node ~/.agents/skills/hub-backend-workflow/scripts/workflow-config.mjs config {{configArgs}}',
+                  onChange: (e) => setEditingDraft((d) => ({ ...d, configCommandTemplate: e.target.value }))
+                })
+              ),
+              h('label', { className: 'dsh-token-field' },
+                h('span', null, '提示词模板（支持 {{name}} / {{installCommand}} / {{configCommand}}）'),
+                h('textarea', {
+                  className: 'dsh-admin-textarea',
+                  value: editingDraft.promptTemplate,
+                  onChange: (e) => setEditingDraft((d) => ({ ...d, promptTemplate: e.target.value }))
+                })
+              )
+            )
+          ),
+          h('div', { className: 'dsh-personal-actions' },
+            h('button', { type: 'button', className: 'dsh-personal-button dsh-personal-primary', disabled: saving, onClick: saveDraft }, saving ? '保存中…' : '保存工作流')
+          )
+        ),
+        hMsg(message),
+        effectiveWorkflows.length === 0
+          ? h('p', { className: 'dsh-token-empty' }, isAdmin ? '暂未配置工作流，点击上方「+ 新增工作流」即可创建。' : '当前暂无可用工作流。')
+          : effectiveWorkflows.map((workflow) => {
+              const config = configs[workflow.id] || loadWorkflowConfig(workflow, defaultAuthor);
+              const agentPrompt = buildWorkflowAgentPrompt(workflow, config, publicBaseUrl);
+              return h('div', { key: workflow.id, className: 'dsh-personal-card' },
+                h('div', { className: 'dsh-personal-card-title' },
+                  h('span', null, workflow.name),
+                  isAdmin && h('div', { className: 'dsh-admin-row-actions' },
+                    h('span', { className: 'dsh-token-badge', 'data-status': 'active' },
+                      Array.isArray(workflow.departments) && workflow.departments.length > 0 ? `限：${workflow.departments.join(' / ')}` : '全员可见'
+                    ),
+                    h('button', { type: 'button', className: 'dsh-personal-button', style: { height: 28, padding: '0 10px', fontSize: 12 }, disabled: saving, onClick: () => openEditDraft(workflow) }, '编辑'),
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-token-revoke',
+                      'data-confirm': confirmDeleteId === workflow.id ? 'true' : 'false',
+                      disabled: saving,
+                      onClick: () => deleteWorkflow(workflow.id)
+                    }, confirmDeleteId === workflow.id ? '确认删除' : '删除')
+                  )
+                ),
+                h('p', { className: 'dsh-personal-hint', style: { marginBottom: 8 } }, workflow.summary),
+                Array.isArray(workflow.skills) && workflow.skills.length > 0 && h('div', { className: 'dsh-admin-chip-group', style: { marginBottom: 10 } },
+                  workflow.skills.map((sk) => h('span', { key: sk, className: 'dsh-token-badge' }, sk))
+                ),
+                h('div', { className: 'dsh-workflow-inputs' },
+                  h('label', { className: 'dsh-token-field' },
+                    h('span', null, '个人英文名'),
+                    h('input', {
+                      className: 'dsh-personal-input',
+                      type: 'text',
+                      maxLength: 32,
+                      value: config.author,
+                      placeholder: 'alice',
+                      onChange: (event) => updateField(workflow, 'author', event.target.value)
+                    })
+                  ),
+                  h('label', { className: 'dsh-token-field' },
+                    h('span', null, '代码根目录'),
+                    h('input', {
+                      className: 'dsh-personal-input',
+                      type: 'text',
+                      value: config.codeDir,
+                      placeholder: workflow.defaultCodeDir || DEFAULT_WORKFLOW_DIRS.codeDir,
+                      onChange: (event) => updateField(workflow, 'codeDir', event.target.value)
+                    })
+                  ),
+                  h('label', { className: 'dsh-token-field' },
+                    h('span', null, 'Worktree 目录'),
+                    h('input', {
+                      className: 'dsh-personal-input',
+                      type: 'text',
+                      value: config.worktreeDir,
+                      placeholder: workflow.defaultWorktreeDir || DEFAULT_WORKFLOW_DIRS.worktreeDir,
+                      onChange: (event) => updateField(workflow, 'worktreeDir', event.target.value)
+                    })
+                  )
+                ),
+                h('div', { className: 'dsh-personal-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'dsh-personal-button dsh-personal-primary',
+                    onClick: () => copyText(`${workflow.id}-prompt`, agentPrompt, '复制失败，请检查浏览器剪贴板权限')
+                  }, copiedKey === `${workflow.id}-prompt` ? '已复制提示词' : '复制提示词到本地 Agent')
+                )
+              );
+            })
+      );
+    }
+
+    function SkillPackManagementCard({ active, onConfigChanged }) {
+      const [snapshot, setSnapshot] = React.useState(null);
+      const [loading, setLoading] = React.useState(false);
+      const [saving, setSaving] = React.useState(false);
+      const [message, setMessage] = React.useState(null);
+      const [copiedKey, setCopiedKey] = React.useState(null);
+      const [editingPack, setEditingPack] = React.useState(null);
+      const [customSkill, setCustomSkill] = React.useState('');
+      const [newDeptName, setNewDeptName] = React.useState('');
+      const [confirmDeleteId, setConfirmDeleteId] = React.useState(null);
+      const [confirmReset, setConfirmReset] = React.useState(false);
+
+      const loadSnapshot = React.useCallback(async () => {
+        setLoading(true);
+        try {
+          const res = await fetch(MANAGED_CONFIG_ENDPOINT, { cache: 'no-store', credentials: 'same-origin' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data?.ok) {
+            setMessage({ error: true, text: data?.message || '加载技能包配置失败' });
+            return;
+          }
+          setSnapshot(data);
+        } catch {
+          setMessage({ error: true, text: '网络异常，无法加载技能包配置' });
+        } finally {
+          setLoading(false);
+        }
+      }, []);
+
+      React.useEffect(() => {
+        if (active) {
+          void loadSnapshot();
+        } else {
+          setMessage(null);
+          setConfirmDeleteId(null);
+          setConfirmReset(false);
+        }
+      }, [active, loadSnapshot]);
+
+      const persistPatch = async (patch, okText) => {
+        setSaving(true);
+        setMessage(null);
+        try {
+          const { ok, data } = await requestManagedConfig('PUT', MANAGED_CONFIG_ENDPOINT, patch);
+          if (!ok) {
+            setMessage({ error: true, text: data?.message || '保存失败' });
+            return false;
+          }
+          setSnapshot(data);
+          if (patch.skillPacks !== undefined) setEditingPack(null);
+          setConfirmDeleteId(null);
+          setConfirmReset(false);
+          setMessage({ error: false, text: okText });
+          if (typeof onConfigChanged === 'function') await onConfigChanged();
+          return true;
+        } catch {
+          setMessage({ error: true, text: '网络异常，请稍后重试' });
+          return false;
+        } finally {
+          setSaving(false);
+        }
+      };
+
+      const resetSkillPacks = async () => {
+        if (!confirmReset) {
+          setConfirmReset(true);
+          return;
+        }
+        setSaving(true);
+        setMessage(null);
+        try {
+          const res = await fetch(MANAGED_CONFIG_RESET_ENDPOINT, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope: 'skillPacks' })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data?.ok) {
+            setMessage({ error: true, text: data?.message || '恢复默认失败' });
+            return;
+          }
+          setSnapshot(data);
+          setEditingPack(null);
+          setConfirmReset(false);
+          setMessage({ error: false, text: '已恢复为 access-policy.yaml 默认配置' });
+          if (typeof onConfigChanged === 'function') await onConfigChanged();
+        } catch {
+          setMessage({ error: true, text: '网络异常，请稍后重试' });
+        } finally {
+          setSaving(false);
+        }
+      };
+
+      if (loading && !snapshot) {
+        return h('p', { className: 'dsh-token-empty' }, '正在加载技能包与部门权限配置…');
+      }
+
+      const skillPacks = snapshot?.skillPacks && typeof snapshot.skillPacks === 'object' ? snapshot.skillPacks : {};
+      const packEntries = Object.entries(skillPacks);
+      const defaultsSkillPacks = Array.isArray(snapshot?.defaultsSkillPacks) ? snapshot.defaultsSkillPacks : [];
+      const departmentSkillPacks = snapshot?.departmentSkillPacks && typeof snapshot.departmentSkillPacks === 'object' ? snapshot.departmentSkillPacks : {};
+      const availableSkills = Array.isArray(snapshot?.availableSkills) ? snapshot.availableSkills : [];
+      const knownDepartments = Array.isArray(snapshot?.knownDepartments) ? snapshot.knownDepartments : [];
+      const credentialOptions = Array.isArray(snapshot?.credentialOptions) ? snapshot.credentialOptions : [];
+      const whitelistFeatures = Array.isArray(snapshot?.whitelistFeatures) ? snapshot.whitelistFeatures : [];
+
+      const openCreatePack = () => {
+        setMessage(null);
+        setCustomSkill('');
+        setEditingPack({
+          isNew: true,
+          id: '',
+          label: '',
+          detail: '',
+          icon: 'research',
+          syncSharedRepo: false,
+          skills: [],
+          requiredCredential: '',
+          whitelistFeature: '',
+          instruction: ''
+        });
+      };
+
+      const openEditPack = (id, def) => {
+        setMessage(null);
+        setCustomSkill('');
+        setEditingPack({
+          isNew: false,
+          id,
+          label: def.label || '',
+          detail: def.detail || '',
+          icon: def.icon || 'default',
+          syncSharedRepo: def.syncSharedRepo === true,
+          skills: Array.isArray(def.skills) ? [...def.skills] : [],
+          requiredCredential: def.requiredCredential || '',
+          whitelistFeature: def.whitelistFeature || '',
+          instruction: def.instruction || ''
+        });
+      };
+
+      const savePackDraft = async () => {
+        if (!editingPack) return;
+        const id = editingPack.id.trim();
+        const label = editingPack.label.trim();
+        if (!id || !label) {
+          setMessage({ error: true, text: '请填写技能包 ID 和显示名称' });
+          return;
+        }
+        if (editingPack.isNew && Object.prototype.hasOwnProperty.call(skillPacks, id)) {
+          setMessage({ error: true, text: `技能包 ID "${id}" 已存在` });
+          return;
+        }
+        const nextSkillPacks = {
+          ...skillPacks,
+          [id]: {
+            label,
+            ...(editingPack.detail.trim() ? { detail: editingPack.detail.trim() } : {}),
+            icon: editingPack.icon || 'default',
+            ...(editingPack.syncSharedRepo ? { syncSharedRepo: true } : {}),
+            skills: editingPack.skills,
+            ...(editingPack.instruction.trim() ? { instruction: editingPack.instruction.trim() } : {}),
+            ...(editingPack.requiredCredential ? { requiredCredential: editingPack.requiredCredential } : {}),
+            ...(editingPack.whitelistFeature ? { whitelistFeature: editingPack.whitelistFeature } : {})
+          }
+        };
+        await persistPatch({ skillPacks: nextSkillPacks }, editingPack.isNew ? `技能包「${label}」已创建并热生效` : `技能包「${label}」已更新并热生效`);
+      };
+
+      const deletePack = async (id) => {
+        if (confirmDeleteId !== id) {
+          setConfirmDeleteId(id);
+          return;
+        }
+        const nextSkillPacks = { ...skillPacks };
+        delete nextSkillPacks[id];
+        const nextDefaults = defaultsSkillPacks.filter((p) => p !== id);
+        const nextDepts = Object.fromEntries(
+          Object.entries(departmentSkillPacks).map(([dept, list]) => [dept, (list || []).filter((p) => p !== id)])
+        );
+        await persistPatch({
+          skillPacks: nextSkillPacks,
+          defaultsSkillPacks: nextDefaults,
+          departmentSkillPacks: nextDepts
+        }, `技能包 "${id}" 已删除`);
+      };
+
+      const toggleDefaultPack = (packId) => {
+        const nextDefaults = toggleListItem(defaultsSkillPacks, packId);
+        void persistPatch({ defaultsSkillPacks: nextDefaults }, '默认全员技能包权限已更新并热生效');
+      };
+
+      const toggleDeptPack = (dept, packId) => {
+        const current = Array.isArray(departmentSkillPacks[dept]) ? departmentSkillPacks[dept] : [];
+        const nextDepts = { ...departmentSkillPacks, [dept]: toggleListItem(current, packId) };
+        void persistPatch({ departmentSkillPacks: nextDepts }, `部门「${dept}」技能包权限已更新并热生效`);
+      };
+
+      const addDeptOverride = () => {
+        const dept = newDeptName.trim();
+        if (!dept) return;
+        if (Object.prototype.hasOwnProperty.call(departmentSkillPacks, dept)) {
+          setMessage({ error: true, text: `部门「${dept}」已存在权限配置` });
+          return;
+        }
+        const nextDepts = { ...departmentSkillPacks, [dept]: [...defaultsSkillPacks] };
+        setNewDeptName('');
+        void persistPatch({ departmentSkillPacks: nextDepts }, `已添加部门「${dept}」独立权限配置`);
+      };
+
+      const removeDeptOverride = (dept) => {
+        const nextDepts = { ...departmentSkillPacks };
+        delete nextDepts[dept];
+        void persistPatch({ departmentSkillPacks: nextDepts }, `已移除部门「${dept}」独立权限（回退上级或默认策略）`);
+      };
+
+      return h('div', { className: 'dsh-workflow-stack' },
+        h('div', { className: 'dsh-personal-card' },
+          h('div', { className: 'dsh-admin-toolbar' },
+            h('div', null,
+              h('div', { style: { fontWeight: 600, fontSize: 13 } }, '技能包定义与热生效治理'),
+              h('div', { className: 'dsh-personal-hint', style: { margin: '2px 0 0' } }, '改动写入独立运行时覆写层（不破坏 Git YAML），保存后立即生效，免重启。')
+            ),
+            h('div', { className: 'dsh-admin-row-actions' },
+              h('button', { type: 'button', className: 'dsh-personal-button dsh-personal-primary', disabled: saving, onClick: openCreatePack }, '+ 新增技能包'),
+              snapshot?.yamlExport?.accessPolicyYaml && h('button', {
+                type: 'button',
+                className: 'dsh-personal-button',
+                onClick: () => copyToClipboard('export-yaml', snapshot.yamlExport.accessPolicyYaml, setCopiedKey, setMessage, '复制 YAML 失败')
+              }, copiedKey === 'export-yaml' ? '已复制 YAML' : '导出 YAML'),
+              snapshot?.hasOverrides?.skillPacks && h('button', {
+                type: 'button',
+                className: 'dsh-personal-button',
+                disabled: saving,
+                onClick: resetSkillPacks
+              }, confirmReset ? '确认恢复 YAML 默认' : '恢复默认')
+            )
+          )
+        ),
+        editingPack && h('div', { className: 'dsh-personal-card' },
+          h('div', { className: 'dsh-personal-card-title', style: { marginBottom: 10 } },
+            h('span', null, editingPack.isNew ? '新增技能包' : `编辑技能包：${editingPack.id}`),
+            h('button', { type: 'button', className: 'dsh-personal-button', onClick: () => setEditingPack(null) }, '取消')
+          ),
+          h('div', { className: 'dsh-admin-grid2', style: { marginBottom: 10 } },
+            h('label', { className: 'dsh-token-field' },
+              h('span', null, '技能包 ID（小写字母/数字/-/_）'),
+              h('input', {
+                className: 'dsh-personal-input',
+                type: 'text',
+                disabled: !editingPack.isNew,
+                value: editingPack.id,
+                placeholder: 'test-case',
+                onChange: (e) => setEditingPack((p) => ({ ...p, id: e.target.value }))
+              })
+            ),
+            h('label', { className: 'dsh-token-field' },
+              h('span', null, '显示名称'),
+              h('input', {
+                className: 'dsh-personal-input',
+                type: 'text',
+                value: editingPack.label,
+                placeholder: '测试用例',
+                onChange: (e) => setEditingPack((p) => ({ ...p, label: e.target.value }))
+              })
+            )
+          ),
+          h('div', { className: 'dsh-admin-grid2', style: { marginBottom: 10 } },
+            h('label', { className: 'dsh-token-field' },
+              h('span', null, '简介描述'),
+              h('input', {
+                className: 'dsh-personal-input',
+                type: 'text',
+                value: editingPack.detail,
+                placeholder: '输入 PRD 文档生成 16 列标准测试用例',
+                onChange: (e) => setEditingPack((p) => ({ ...p, detail: e.target.value }))
+              })
+            ),
+            h('label', { className: 'dsh-token-field' },
+              h('span', null, '图标'),
+              h('select', {
+                className: 'dsh-admin-select',
+                value: editingPack.icon,
+                onChange: (e) => setEditingPack((p) => ({ ...p, icon: e.target.value }))
+              }, SKILL_PACK_ICON_OPTIONS.map((opt) => h('option', { key: opt.value, value: opt.value }, opt.label)))
+            )
+          ),
+          h(SkillPickerField, {
+            label: `关联 Skills（已选 ${editingPack.skills.length} 个）`,
+            selected: editingPack.skills,
+            availableSkills,
+            customValue: customSkill,
+            onCustomChange: setCustomSkill,
+            onToggle: (name) => setEditingPack((p) => ({ ...p, skills: toggleListItem(p.skills, name) })),
+            onRemoveExtra: (name) => setEditingPack((p) => ({ ...p, skills: p.skills.filter((x) => x !== name) })),
+            onAddCustom: () => {
+              const val = customSkill.trim();
+              if (!val) return;
+              setEditingPack((p) => ({ ...p, skills: p.skills.includes(val) ? p.skills : [...p.skills, val] }));
+              setCustomSkill('');
+            }
+          }),
+          h('div', { className: 'dsh-admin-grid2', style: { marginBottom: 10 } },
+            h('label', { className: 'dsh-token-field' },
+              h('span', null, '个人凭据门禁（选填）'),
+              h('select', {
+                className: 'dsh-admin-select',
+                value: editingPack.requiredCredential,
+                onChange: (e) => setEditingPack((p) => ({ ...p, requiredCredential: e.target.value }))
+              },
+                h('option', { value: '' }, '无凭据限制'),
+                credentialOptions.map((c) => h('option', { key: c.id, value: c.id }, `${c.label} (${c.id})`))
+              )
+            ),
+            h('label', { className: 'dsh-token-field' },
+              h('span', null, '白名单门禁（选填）'),
+              h('select', {
+                className: 'dsh-admin-select',
+                value: editingPack.whitelistFeature,
+                onChange: (e) => setEditingPack((p) => ({ ...p, whitelistFeature: e.target.value }))
+              },
+                h('option', { value: '' }, '无白名单限制'),
+                whitelistFeatures.map((f) => h('option', { key: f.feature, value: f.feature }, `${f.label} (${f.feature})`))
+              )
+            )
+          ),
+          h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 10, cursor: 'pointer' } },
+            h('input', {
+              type: 'checkbox',
+              checked: editingPack.syncSharedRepo,
+              onChange: (e) => setEditingPack((p) => ({ ...p, syncSharedRepo: e.target.checked }))
+            }),
+            '会话触发前自动并发同步共享只读代码库（syncSharedRepo）'
+          ),
+          h('label', { className: 'dsh-token-field', style: { marginBottom: 12 } },
+            h('span', null, '专属阶段指令（instruction）'),
+            h('textarea', {
+              className: 'dsh-admin-textarea',
+              value: editingPack.instruction,
+              placeholder: '[技能包：测试用例]\n必须使用 hub-test-case Skill 完成回复...',
+              onChange: (e) => setEditingPack((p) => ({ ...p, instruction: e.target.value }))
+            })
+          ),
+          h('div', { className: 'dsh-personal-actions' },
+            h('button', { type: 'button', className: 'dsh-personal-button dsh-personal-primary', disabled: saving, onClick: savePackDraft }, saving ? '保存中…' : '保存技能包')
+          )
+        ),
+        hMsg(message),
+        h('div', { className: 'dsh-personal-card' },
+          h('div', { className: 'dsh-personal-card-title', style: { marginBottom: 10 } },
+            h('span', null, `已配置技能包（${packEntries.length}）`)
+          ),
+          packEntries.length === 0
+            ? h('p', { className: 'dsh-token-empty' }, '暂未配置技能包。')
+            : h('div', { className: 'dsh-token-list' },
+                packEntries.map(([id, def]) => h('div', { key: id, className: 'dsh-token-item' },
+                  h('div', { className: 'dsh-token-item-main' },
+                    h('div', { className: 'dsh-token-item-head' },
+                      h('span', { className: 'dsh-token-item-name' }, def.label || id),
+                      h('span', { className: 'dsh-personal-status' }, id),
+                      def.requiredCredential && h('span', { className: 'dsh-token-badge' }, `凭据:${def.requiredCredential}`),
+                      def.whitelistFeature && h('span', { className: 'dsh-token-badge' }, `白名单:${def.whitelistFeature}`)
+                    ),
+                    def.detail && h('div', { className: 'dsh-token-item-meta' }, def.detail),
+                    h('div', { className: 'dsh-token-item-meta' },
+                      `Skills：${Array.isArray(def.skills) && def.skills.length > 0 ? def.skills.join(', ') : '无（仅使用专属指令或 MCP）'}`
+                    )
+                  ),
+                  h('div', { className: 'dsh-admin-row-actions' },
+                    h('button', { type: 'button', className: 'dsh-personal-button', style: { height: 28, padding: '0 10px', fontSize: 12 }, disabled: saving, onClick: () => openEditPack(id, def) }, '编辑'),
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-token-revoke',
+                      'data-confirm': confirmDeleteId === id ? 'true' : 'false',
+                      disabled: saving,
+                      onClick: () => deletePack(id)
+                    }, confirmDeleteId === id ? '确认删除' : '删除')
+                  )
+                ))
+              )
+        ),
+        h('div', { className: 'dsh-personal-card' },
+          h('div', { className: 'dsh-personal-card-title' },
+            h('span', null, '部门技能包权限控制')
+          ),
+          h('p', { className: 'dsh-personal-hint' }, '按组织多层级部门链自底向上就近匹配（任意一级均可配置）；未命中任何部门覆写时自动继承「默认全员策略」。'),
+          h('div', { style: { display: 'grid', gap: 10 } },
+            h('div', { className: 'dsh-admin-matrix-row' },
+              h('div', { style: { fontWeight: 600, fontSize: 12 } }, '默认全员（defaults）'),
+              h('div', { className: 'dsh-admin-chip-group' },
+                packEntries.map(([id, def]) => h('button', {
+                  key: id,
+                  type: 'button',
+                  className: 'dsh-admin-chip',
+                  disabled: saving,
+                  'data-selected': defaultsSkillPacks.includes(id) ? 'true' : 'false',
+                  onClick: () => toggleDefaultPack(id)
+                }, def.label || id))
+              )
+            ),
+            Object.entries(departmentSkillPacks).map(([dept, packIds]) => h('div', { key: dept, className: 'dsh-admin-matrix-row' },
+              h('div', { className: 'dsh-admin-toolbar' },
+                h('span', { style: { fontWeight: 600, fontSize: 12 } }, `部门：${dept}`),
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-token-revoke',
+                  disabled: saving,
+                  onClick: () => removeDeptOverride(dept)
+                }, '移除部门策略')
+              ),
+              h('div', { className: 'dsh-admin-chip-group' },
+                packEntries.map(([id, def]) => h('button', {
+                  key: id,
+                  type: 'button',
+                  className: 'dsh-admin-chip',
+                  disabled: saving,
+                  'data-selected': Array.isArray(packIds) && packIds.includes(id) ? 'true' : 'false',
+                  onClick: () => toggleDeptPack(dept, id)
+                }, def.label || id))
+              )
+            )),
+            h('div', { className: 'dsh-admin-row-actions' },
+              h('input', {
+                className: 'dsh-personal-input',
+                style: { flex: '1 1 200px', height: 34, fontSize: 12 },
+                list: 'dsh-known-departments-list',
+                type: 'text',
+                value: newDeptName,
+                placeholder: '输入或选择部门名新增独立权限（如 R&D、Backend Group）',
+                onChange: (e) => setNewDeptName(e.target.value)
+              }),
+              h('datalist', { id: 'dsh-known-departments-list' },
+                knownDepartments.map((d) => h('option', { key: d, value: d }))
+              ),
+              h('button', { type: 'button', className: 'dsh-personal-button', style: { height: 34, fontSize: 12 }, disabled: saving || !newDeptName.trim(), onClick: addDeptOverride }, '+ 添加部门策略')
+            )
+          )
+        )
       );
     }
 
@@ -1090,6 +1925,7 @@ window.__ModuleLoader__.load({
       const [profile, setProfile] = React.useState({
         loading: true,
         authenticated: false,
+        setupTrialMode: false,
         user: null,
         principal: null,
         role: 'ordinary',
@@ -1101,22 +1937,25 @@ window.__ModuleLoader__.load({
       const [activeTab, setActiveTab] = React.useState('profile');
       const [busy, setBusy] = React.useState(false);
       const [logoutError, setLogoutError] = React.useState(null);
+      const [copiedId, setCopiedId] = React.useState('');
       const uiConfig = resolveUiConfig(profile);
       const primaryCfg = uiConfig.primaryCredential;
       const credential = profile.credential || { ref: primaryCfg.ref, configured: false };
       const extraCredentialsMap = profile.extraCredentials || {};
-      const needCredentialBind = !profile.loading && profile.authenticated && primaryCfg.enabled && primaryCfg.required && !credential.configured;
+      const needCredentialBind = !profile.loading && profile.authenticated && !profile.setupTrialMode && primaryCfg.enabled && primaryCfg.required && !credential.configured;
       const gateActive = profile.loading || !profile.authenticated || needCredentialBind;
 
       const refresh = React.useCallback(async () => {
         try {
           const response = await fetch('/api/auth/me', { cache: 'no-store', credentials: 'same-origin' });
           const value = await response.json();
+          profilePromise = Promise.resolve(value);
           window.__DSH_LARK_PROFILE__ = value;
           window.dispatchEvent(new CustomEvent('dsh:lark-profile', { detail: value }));
           setProfile({
             loading: false,
             authenticated: Boolean(value.authenticated),
+            setupTrialMode: Boolean(value.setupTrialMode),
             user: value.user || null,
             principal: value.principal || null,
             role: value.role || 'ordinary',
@@ -1132,6 +1971,7 @@ window.__ModuleLoader__.load({
           setProfile({
             loading: false,
             authenticated: false,
+            setupTrialMode: false,
             user: null,
             principal: null,
             role: 'ordinary',
@@ -1205,6 +2045,26 @@ window.__ModuleLoader__.load({
 
       const user = profile.user;
       const platformName = uiConfig.oauth.platformDisplayName || 'Lark';
+      const trialNoticeCard = profile.setupTrialMode
+        ? h('div', {
+            className: 'dsh-personal-card',
+            style: { borderColor: 'color-mix(in srgb, #f59e0b 55%, var(--dsw-alias-border-l2))' }
+          },
+            h('div', { className: 'dsh-personal-card-title' },
+              h('span', null, '当前为本机体验模式（尚未配置飞书 / Lark OAuth）')
+            ),
+            h('p', { className: 'dsh-personal-hint' }, '此临时管理员会话仅限本机 127.0.0.1 使用；完成飞书 / Lark 企业自建应用配置后将自动失效并切换为正式组织授权登录。'),
+            h('div', { className: 'dsh-personal-actions' },
+              h('button', {
+                type: 'button',
+                className: 'dsh-personal-button dsh-personal-primary',
+                disabled: busy,
+                onClick: logout
+              }, '退出体验并前往配置 OAuth')
+            )
+          )
+        : null;
+
       const profileCard = h('div', { className: 'dsh-personal-card' },
         h('div', { className: 'dsh-personal-user' },
           h(Avatar, { className: 'dsh-personal-user-avatar', src: user?.avatarUrl }),
@@ -1214,7 +2074,23 @@ window.__ModuleLoader__.load({
           )
         ),
         h('div', { className: 'dsh-personal-grid' },
-          ...infoRow('部门', user?.displayDepartment || user?.department || '-')
+          ...infoRow('部门', user?.displayDepartment || user?.department || '-'),
+          ...(!profile.setupTrialMode && profile.principal ? [
+            h('div', { className: 'dsh-personal-grid-label', key: 'principal-label', title: '用于配置 administratorUsers 的账号标识' }, '标识'),
+            h('div', {
+              className: 'dsh-personal-grid-value',
+              key: 'principal-value',
+              style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }
+            },
+              h('span', { style: { userSelect: 'all' } }, profile.principal),
+              h('button', {
+                type: 'button',
+                className: 'dsh-personal-button',
+                style: { height: 22, padding: '0 8px', fontSize: 11, borderRadius: 6 },
+                onClick: () => copyToClipboard('principal', profile.principal, setCopiedId, null)
+              }, copiedId === 'principal' ? '已复制' : '复制')
+            )
+          ] : [])
         )
       );
 
@@ -1251,9 +2127,11 @@ window.__ModuleLoader__.load({
         })
       );
 
-      const showTokensTab = uiConfig.tokenOnboarding.enabled !== false;
-      const showWorkflowsTab = uiConfig.workflows.length > 0;
-      const canManageWhitelist = profile.role === 'administrator' && uiConfig.gatedMcp.enabled === true;
+      const isAdmin = profile.role === 'administrator';
+      const showTokensTab = !profile.setupTrialMode && uiConfig.tokenOnboarding.enabled !== false;
+      const showWorkflowsTab = isAdmin || uiConfig.workflows.length > 0;
+      const canManageWhitelist = isAdmin && uiConfig.gatedMcp.enabled === true;
+      const canManageSkillPacks = isAdmin;
 
       const navIcon = (kind) => h('span', { className: 'dsh-personal-nav-icon', 'aria-hidden': 'true' },
         h('svg', { viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' },
@@ -1263,7 +2141,9 @@ window.__ModuleLoader__.load({
               ? [h('circle', { key: 's', cx: 6, cy: 6, r: 2.5 }), h('circle', { key: 't', cx: 18, cy: 6, r: 2.5 }), h('circle', { key: 'e', cx: 12, cy: 18, r: 2.5 }), h('path', { key: 'l', d: 'M8.5 6h7M7.2 8.2 10.8 15.8M16.8 8.2 13.2 15.8' })]
               : kind === 'whitelist'
                 ? [h('path', { key: 's', d: 'M12 3 4 6.5v5c0 4.5 3.1 8.4 8 9.5 4.9-1.1 8-5 8-9.5v-5L12 3Z' }), h('path', { key: 'c', d: 'm9 12 2 2 4-4' })]
-                : [h('circle', { key: 'k', cx: 7.5, cy: 12, r: 3.5 }), h('path', { key: 'p', d: 'M11 12h10m-3 0v3m-3-3v2.5' })]
+                : kind === 'skillpacks'
+                  ? [h('rect', { key: 'a', x: 3, y: 3, width: 7, height: 7, rx: 1.5 }), h('rect', { key: 'b', x: 14, y: 3, width: 7, height: 7, rx: 1.5 }), h('rect', { key: 'c', x: 3, y: 14, width: 7, height: 7, rx: 1.5 }), h('rect', { key: 'd', x: 14, y: 14, width: 7, height: 7, rx: 1.5 })]
+                  : [h('circle', { key: 'k', cx: 7.5, cy: 12, r: 3.5 }), h('path', { key: 'p', d: 'M11 12h10m-3 0v3m-3-3v2.5' })]
         )
       );
 
@@ -1271,7 +2151,8 @@ window.__ModuleLoader__.load({
         { id: 'profile', label: '账号管理' },
         ...(showTokensTab ? [{ id: 'tokens', label: '令牌管理' }] : []),
         ...(showWorkflowsTab ? [{ id: 'workflows', label: '工作流管理' }] : []),
-        ...(canManageWhitelist ? [{ id: 'whitelist', label: '白名单管理' }] : [])
+        ...(canManageWhitelist ? [{ id: 'whitelist', label: '白名单管理' }] : []),
+        ...(canManageSkillPacks ? [{ id: 'skillpacks', label: '技能包管理' }] : [])
       ];
 
       const modal = needCredentialBind
@@ -1321,6 +2202,7 @@ window.__ModuleLoader__.load({
                     ? h('p', { className: 'dsh-personal-loading' }, `正在验证 ${platformName} 授权…`)
                     : h(React.Fragment, null,
                         h('div', { style: { display: activeTab === 'profile' ? 'flex' : 'none', flexDirection: 'column', flex: '1 1 auto', gap: 16 } },
+                          trialNoticeCard,
                           profileCard,
                           credentialCard,
                           ...extraCredentialCards,
@@ -1333,7 +2215,7 @@ window.__ModuleLoader__.load({
                           h(ApiTokensCard, { active: open && activeTab === 'tokens', tokenOnboarding: uiConfig.tokenOnboarding, publicBaseUrl: uiConfig.publicBaseUrl })
                         ),
                         showWorkflowsTab && h('div', { style: { display: activeTab === 'workflows' ? 'block' : 'none' } },
-                          h(WorkflowsCard, { active: open && activeTab === 'workflows', user, workflows: uiConfig.workflows, publicBaseUrl: uiConfig.publicBaseUrl })
+                          h(WorkflowsCard, { active: open && activeTab === 'workflows', user, isAdmin, workflows: uiConfig.workflows, publicBaseUrl: uiConfig.publicBaseUrl, onConfigChanged: refresh })
                         ),
                         canManageWhitelist && h('div', { style: { display: activeTab === 'whitelist' ? 'block' : 'none' } },
                           h(WhitelistManagementCard, {
@@ -1342,6 +2224,9 @@ window.__ModuleLoader__.load({
                             emailPlaceholder: uiConfig.branding.emailPlaceholder,
                             platformDisplayName: platformName
                           })
+                        ),
+                        canManageSkillPacks && h('div', { style: { display: activeTab === 'skillpacks' ? 'block' : 'none' } },
+                          h(SkillPackManagementCard, { active: open && activeTab === 'skillpacks', onConfigChanged: refresh })
                         )
                       )
                 )

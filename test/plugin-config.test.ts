@@ -309,9 +309,12 @@ test('回归校验：apply 注入 workspaceRegistry、显式 accessPolicyPath �
       independentSessionAccessPath: path.join(dir, 'indep.json'),
       sharedSessionAccessPath: path.join(dir, 'shared.json'),
       workspaceOwnerPath: path.join(dir, 'owners.json'),
+      managedConfigPath: path.join(dir, 'managed.json'),
       tenantDockerRuntime: { enabled: false }
     });
-    await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 100 && createdWorkspaces.length === 0; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
     assert.equal(createdWorkspaces.length, 1);
     assert.equal(createdWorkspaces[0], fs.realpathSync(sharedDir));
     while (disposers.length) await disposers.pop()?.();

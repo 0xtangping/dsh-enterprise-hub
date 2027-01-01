@@ -26,6 +26,8 @@ export interface WellKnownSkillRegistryOptions {
   skillNames?: readonly string[];
   /** 是否允许在主目录未命中时兜底读取插件内置 skills/（默认 true）。 */
   bundledSkills?: boolean;
+  /** 动态刷新版本号（变化时自动重建内存静态资源表）。 */
+  revision?: string | number;
 }
 
 const BLOCKED_DIR_NAMES = new Set(['keys', 'tests', '__pycache__', 'node_modules']);
@@ -50,7 +52,7 @@ function resolveSkillsDir(explicitDir?: string): string {
   return path.join(os.homedir(), '.agents', 'skills');
 }
 
-function parseSkillDescription(skillMd: string): string {
+export function parseSkillDescription(skillMd: string): string {
   const match = skillMd.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) return '';
   try {
@@ -204,13 +206,34 @@ export function registerBundledSkillProvider(skillsService: any): () => void {
 
 /**
  * 注册符合 Agent Skills Well-Known 规范的只读静态分发端点（/.well-known/skills）。
- * 未配置 skillNames 或显式关闭时跳过注册。
+ * 支持传入静态配置对象或动态配置回调（revision 变化时自动热重建，免重启生效）。
  */
-export function registerWellKnownSkillRoutes(webServer: any, options: WellKnownSkillRegistryOptions = {}): () => void {
-  if (options.enabled === false || !Array.isArray(options.skillNames) || options.skillNames.length === 0) {
+export function registerWellKnownSkillRoutes(
+  webServer: any,
+  options: WellKnownSkillRegistryOptions | (() => WellKnownSkillRegistryOptions) = {}
+): () => void {
+  const resolveOpts = typeof options === 'function' ? options : () => options;
+  const initialOpts = resolveOpts();
+  if (typeof options !== 'function' && (initialOpts.enabled === false || !Array.isArray(initialOpts.skillNames) || initialOpts.skillNames.length === 0)) {
     return () => {};
   }
-  const { resources } = buildWellKnownSkillRegistry(options);
+  let cachedRevision: string | number | undefined = initialOpts.revision;
+  let cachedResources = (initialOpts.enabled === false || !Array.isArray(initialOpts.skillNames) || initialOpts.skillNames.length === 0)
+    ? new Map<string, WellKnownResource>()
+    : buildWellKnownSkillRegistry(initialOpts).resources;
+
+  const getResources = (): Map<string, WellKnownResource> => {
+    if (typeof options !== 'function') return cachedResources;
+    const latest = resolveOpts();
+    if (latest.revision !== cachedRevision) {
+      cachedRevision = latest.revision;
+      cachedResources = (latest.enabled === false || !Array.isArray(latest.skillNames) || latest.skillNames.length === 0)
+        ? new Map<string, WellKnownResource>()
+        : buildWellKnownSkillRegistry(latest).resources;
+    }
+    return cachedResources;
+  };
+
   const dispose = webServer.register({
     kind: 'prefix',
     path: WELL_KNOWN_PREFIX,
@@ -224,7 +247,7 @@ export function registerWellKnownSkillRoutes(webServer: any, options: WellKnownS
       }
       let pathname = '/';
       try { pathname = new URL(String(req?.url || '/'), 'http://dsh.internal').pathname; } catch { pathname = String(req?.url || '/').split('?')[0] || '/'; }
-      const resource = resources.get(pathname.startsWith(WELL_KNOWN_PREFIX) ? pathname.slice(WELL_KNOWN_PREFIX.length) : '');
+      const resource = getResources().get(pathname.startsWith(WELL_KNOWN_PREFIX) ? pathname.slice(WELL_KNOWN_PREFIX.length) : '');
       if (!resource) {
         res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ error: 'not-found' }));

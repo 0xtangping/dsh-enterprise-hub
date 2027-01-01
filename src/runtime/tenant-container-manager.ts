@@ -195,6 +195,14 @@ export class TenantContainerManager {
     }
   }
 
+  /**
+   * 清空容器内存缓存与在途句柄，使下一次 get(principal) 重新校验 policyHash 并在技能挂载变化时自动重建容器。
+   */
+  public invalidateAll(): void {
+    this.pending.clear();
+    this.containers.clear();
+  }
+
   public async preload(principal: LarkPrincipal): Promise<TenantContainer> {
     return await this.get(principal);
   }

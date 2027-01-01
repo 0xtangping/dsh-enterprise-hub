@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { KeyedLock, resolveDshStoragePath, writeJsonAtomic } from '../utils/storage-utils.ts';
 import { canonicalizePath, isWithin, isWithinCanonical, expandTilde, resolveCandidatePath, safeUserSegment } from '../utils/path-utils.ts';
+import { LOCAL_SETUP_TRIAL_PRINCIPAL } from './oauth.ts';
 
 export const DEFAULT_SHARED_WORKSPACE_PATH = path.join(os.homedir(), 'dsh-shared-workspace');
 export const DEFAULT_INDEPENDENT_WORKSPACE_ROOT = path.join(os.homedir(), 'dsh-tenant-workspaces');
@@ -133,6 +134,7 @@ export class WorkspacePolicy {
   private readonly workspaceOwners = new Map<string, string>();
   private readonly uploadLock = new KeyedLock();
   private workspaceRegistry?: any;
+  private setupTrialCheck?: () => boolean;
 
   public constructor(config: WorkspacePolicyConfig = {}) {
     this.sharedWorkspacePath = path.resolve(expandTilde(config.sharedWorkspacePath || DEFAULT_SHARED_WORKSPACE_PATH));
@@ -176,9 +178,14 @@ export class WorkspacePolicy {
 
   public async attachRegistry(workspaceRegistry: any): Promise<void> {
     this.workspaceRegistry = workspaceRegistry;
-    await fs.promises.mkdir(this.independentWorkspaceRoot, { recursive: true, mode: 0o700 });
-    this.independentWorkspaceRoot = await fs.promises.realpath(this.independentWorkspaceRoot);
-    this.sharedWorkspacePath = await fs.promises.realpath(this.sharedWorkspacePath);
+    await Promise.all([
+      fs.promises.mkdir(this.independentWorkspaceRoot, { recursive: true, mode: 0o700 }),
+      fs.promises.mkdir(this.sharedWorkspacePath, { recursive: true })
+    ]);
+    [this.independentWorkspaceRoot, this.sharedWorkspacePath] = await Promise.all([
+      fs.promises.realpath(this.independentWorkspaceRoot),
+      fs.promises.realpath(this.sharedWorkspacePath)
+    ]);
     for (let index = 0; index < this.administratorWorkspacePaths.length; index++) {
       const original = this.administratorWorkspacePaths[index];
       const canonical = await fs.promises.realpath(original).catch(() => original);
@@ -189,8 +196,17 @@ export class WorkspacePolicy {
     await workspaceRegistry.create(this.sharedWorkspacePath);
   }
 
+  public setSetupTrialCheck(check: (() => boolean) | undefined): void {
+    this.setupTrialCheck = check;
+  }
+
   public isAdministrator(principal?: LarkPrincipal): boolean { return Boolean(principal && this.isAdministratorKey(principal.key)); }
-  public isAdministratorKey(principalKey: unknown): boolean { return typeof principalKey === 'string' && this.administratorUsers.has(normalizedIdentity(principalKey)); }
+  public isAdministratorKey(principalKey: unknown): boolean {
+    if (typeof principalKey !== 'string') return false;
+    const normalized = normalizedIdentity(principalKey);
+    return this.administratorUsers.has(normalized)
+      || (normalized === LOCAL_SETUP_TRIAL_PRINCIPAL && this.setupTrialCheck?.() === true);
+  }
 
   public isAdministratorWorkspacePath(candidate: unknown, principal: LarkPrincipal): boolean {
     if (!this.isAdministrator(principal)) return false;

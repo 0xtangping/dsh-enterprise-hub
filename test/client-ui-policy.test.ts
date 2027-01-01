@@ -247,12 +247,12 @@ test('客户端技能包与扩展凭据/白名单管理均由服务端 uiConfig 
   assert.doesNotMatch(CLIENT_SOURCE, /dsh-skill-pack-detail/);
   assert.match(CLIENT_SOURCE, /color:#0c73ed/);
   assert.match(CLIENT_SOURCE, /\.dsh-skill-packs\{[^\n]+margin:10px 0 14px/);
-  assert.match(CLIENT_SOURCE, /\.dsh-skill-pack-grid\{display:flex;flex-wrap:nowrap;justify-content:center;gap:10px/);
+  assert.match(CLIENT_SOURCE, /\.dsh-skill-pack-grid\{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 10px/);
   assert.match(CLIENT_SOURCE, /\.dsh-skill-pack\{[^\n]+height:38px[^\n]+border-radius:999px[^\n]+padding:0 16px/);
   assert.match(CLIENT_SOURCE, /\.dsh-skill-pack\[data-tooltip\]::after\{[^\n]*content:attr\(data-tooltip\)/);
   assert.match(CLIENT_SOURCE, /'data-tooltip': option\.available \? option\.detail : '即将上线'/);
   assert.match(CLIENT_SOURCE, /\.dsh-skill-pack-icon\{[^\n]+width:17px;height:17px/);
-  assert.match(CLIENT_SOURCE, /flex-wrap:nowrap/);
+  assert.match(CLIENT_SOURCE, /flex-wrap:wrap/);
 });
 
 test('技能包由 uiConfig.skillPackCatalog、profile.skillPacks、白名单与扩展凭据配置驱动', () => {
@@ -339,7 +339,7 @@ test('技能包入口可挂到 hero 与活跃会话共享的 composer seat，过
   assert.match(CLIENT_SOURCE, /if \(!defaultSession \|\| visibleOptions\.length === 0\) return null/);
   assert.match(CLIENT_SOURCE, /available: value\.available === true/);
   assert.doesNotMatch(CLIENT_SOURCE, /defaultWorkspace\?\.sessionIds\?\.includes\(sessionId\)/);
-  assert.match(CLIENT_SOURCE, /\.dsh-skill-pack-portal\{width:min\(100%,780px\);margin-inline:auto\}/);
+  assert.match(CLIENT_SOURCE, /\.dsh-skill-pack-portal\{width:100%;margin-inline:auto\}/);
   assert.match(CLIENT_SOURCE, /\.dsh-skill-packs\{[^\n]+padding:0;border:0;background:transparent/);
   assert.match(CLIENT_SOURCE, /\.dsh-skill-pack\{[^\n]+background:transparent/);
 });
@@ -783,7 +783,7 @@ test('DSH 0.2.2 decorateDefaultWorkspace 不受前置 nav 干扰，优先按 dat
 });
 
 test('刷新加载中不闪现绑定凭据弹窗（且受 primaryCredential.required 开关控制），折叠模型按钮隐藏推荐角标而下拉列表保留', () => {
-  assert.match(CLIENT_SOURCE, /const needCredentialBind = !profile\.loading && profile\.authenticated && primaryCfg\.enabled && primaryCfg\.required && !credential\.configured;/);
+  assert.match(CLIENT_SOURCE, /const needCredentialBind = !profile\.loading && profile\.authenticated && !profile\.setupTrialMode && primaryCfg\.enabled && primaryCfg\.required && !credential\.configured;/);
   assert.match(CLIENT_SOURCE, /const modal = needCredentialBind\s*\?\s*h\(ModalPanel,\s*\{[\s\S]{0,160}title: primaryCfg\.gateTitle/);
   assert.match(CLIENT_SOURCE, /:\s*open && ReactDOM\.createPortal\([\s\S]{0,600}id: 'dsh-personal-title' \}, '个人设置'/);
   assert.match(CLIENT_SOURCE, /button\[aria-haspopup="menu"\] \[data-model-id\] \[class\*="badge"\]:not\(\[class\*="badgedName"\]\)\{display:none!important\}/);

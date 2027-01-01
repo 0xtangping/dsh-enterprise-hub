@@ -7,7 +7,13 @@ globalPrompt: security-guardrail
 allowedRootDepartments: []
 
 defaults:
-  skillPacks: []
+  skillPacks:
+    - business-research
+    - prd-draft
+    - requirement-prereview
+    - test-case
+    - release-check
+    - incident-analysis
   prompt: none
   models:
     - provider: "*"
@@ -19,6 +25,57 @@ prompts:
       【安全红线】禁止在回复中输出或复述任何明文密码、API Key、AK/SK、Token、私钥证书、数据库连接串或生产环境敏感凭据配置。
       如在文件、配置或日志中遇到上述敏感信息，请自动脱敏处理后继续回复。
 
-skillPacks: {}
+# 开箱即用的 6 个零外部依赖全生命周期技能包（直接绑定插件内置 hub-* 技能，宿主机有同名技能时自动优先覆盖）。
+skillPacks:
+  business-research:
+    label: 业务调研
+    detail: 查询现行业务规则与流程边界
+    icon: research
+    skills: [hub-business-research]
+    instruction: |
+      [技能包：业务调研]
+      必须使用 hub-business-research Skill 完成回复。
+      只进行只读业务调研与规则梳理，不修改任何代码、配置或外部文档。
+  prd-draft:
+    label: 需求初稿
+    detail: 基于现行系统规则起草标准 PRD 初稿
+    icon: research
+    skills: [hub-prd-draft, hub-business-research]
+    instruction: |
+      [技能包：需求初稿]
+      必须使用 hub-prd-draft Skill 起草标准 PRD 初稿，并输出分角色待确认清单。
+      默认先输出 Markdown 初稿供审阅，严禁擅自写入外部系统。
+  requirement-prereview:
+    label: 需求预审
+    detail: 检查需求文档逻辑漏洞与规则冲突
+    icon: prereview
+    skills: [hub-requirement-prereview, hub-business-research]
+    instruction: |
+      [技能包：需求预审]
+      必须使用 hub-requirement-prereview Skill 完成预审，聚焦矛盾点、口径冲突与逆向边界遗漏。
+  test-case:
+    label: 测试用例
+    detail: 基于 PRD 与代码边界生成 16 列标准测试用例
+    icon: log
+    skills: [hub-test-case, hub-prd-draft, hub-business-research]
+    instruction: |
+      [技能包：测试用例]
+      必须使用 hub-test-case Skill 输出完整 Markdown 16 列测试用例初稿与待确认测试边界清单，不执行外部写入操作。
+  release-check:
+    label: 上线预审
+    detail: 发版前分支合入、五大 P0 与 SQL 红线审查
+    icon: release
+    skills: [hub-release-check]
+    instruction: |
+      [技能包：上线预审]
+      必须使用 hub-release-check Skill 执行只读上线防漏与五大 P0 风险审查，不擅自修改代码。
+  incident-analysis:
+    label: 故障分析
+    detail: 证据优先日志与跨端源码穿透排查
+    icon: incident
+    skills: [hub-incident-analysis]
+    instruction: |
+      [技能包：故障分析]
+      必须使用 hub-incident-analysis Skill 按时间线完成证据优先排查与三级定界。
 
 departments: {}

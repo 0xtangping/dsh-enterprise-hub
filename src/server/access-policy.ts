@@ -122,11 +122,119 @@ export class AccessPolicy {
   private readonly config: AccessPolicyConfig;
   private readonly baseDirectory: string;
   private readonly allowedRoots: Set<string>;
+  private readonly baseSkillPacks: Record<string, SkillPackDefinition>;
+  private readonly baseDefaultsSkillPacks: string[];
+  private readonly baseDepartments: Record<string, DepartmentPolicy>;
 
   public constructor(config: AccessPolicyConfig = {}, baseDirectory = process.cwd()) {
-    this.config = config;
+    this.config = structuredClone(config);
     this.baseDirectory = baseDirectory;
     this.allowedRoots = normalizeAllowedRoots(config.allowedRootDepartments);
+    this.baseSkillPacks = structuredClone(this.config.skillPacks || {});
+    this.baseDefaultsSkillPacks = Array.isArray(this.config.defaults?.skillPacks)
+      ? this.config.defaults.skillPacks.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      : [];
+    this.baseDepartments = structuredClone(this.config.departments || {});
+  }
+
+  /**
+   * 叠加管理员运行时技能包与部门权限覆写（幂等覆盖，不影响安全红线、一级准入白名单、提示词与模型配置）。
+   */
+  public applyRuntimeOverrides(overrides?: {
+    skillPacks?: Record<string, SkillPackDefinition>;
+    defaultsSkillPacks?: string[];
+    departmentSkillPacks?: Record<string, string[]>;
+  } | null): void {
+    this.config.skillPacks = overrides?.skillPacks !== undefined
+      ? structuredClone(overrides.skillPacks)
+      : structuredClone(this.baseSkillPacks);
+    this.config.defaults = {
+      ...(this.config.defaults || {}),
+      skillPacks: overrides?.defaultsSkillPacks !== undefined
+        ? [...overrides.defaultsSkillPacks]
+        : [...this.baseDefaultsSkillPacks]
+    };
+    const nextDepartments: Record<string, DepartmentPolicy> = structuredClone(this.baseDepartments);
+    if (overrides?.departmentSkillPacks !== undefined) {
+      for (const [dept, existing] of Object.entries(nextDepartments)) {
+        if (!Object.hasOwn(overrides.departmentSkillPacks, dept)) {
+          delete existing.skillPacks;
+        }
+      }
+      for (const [dept, packIds] of Object.entries(overrides.departmentSkillPacks)) {
+        if (dept === '__proto__' || dept === 'constructor' || dept === 'prototype') continue;
+        nextDepartments[dept] = {
+          ...(Object.hasOwn(nextDepartments, dept) ? nextDepartments[dept] : {}),
+          skillPacks: [...packIds]
+        };
+      }
+    }
+    this.config.departments = nextDepartments;
+  }
+
+  /**
+   * 返回当前生效的技能包定义、默认全员技能包与按部门技能包权限快照（供管理员 UI 展示与编辑）。
+   */
+  public getManagedSkillPackSnapshot(): {
+    skillPacks: Record<string, SkillPackDefinition>;
+    defaultsSkillPacks: string[];
+    departmentSkillPacks: Record<string, string[]>;
+    knownDepartments: string[];
+  } {
+    const defaultsSkillPacks = Array.isArray(this.config.defaults?.skillPacks)
+      ? this.config.defaults.skillPacks.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      : [];
+    const departmentSkillPacks: Record<string, string[]> = {};
+    const deptSet = new Set<string>();
+    for (const [dept, policy] of Object.entries(this.config.departments || {})) {
+      deptSet.add(dept);
+      if (Array.isArray(policy?.skillPacks)) {
+        departmentSkillPacks[dept] = policy.skillPacks.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+      }
+      for (const sub of policy?.subDepartments || []) {
+        if (typeof sub === 'string' && sub.trim()) deptSet.add(sub.trim());
+      }
+    }
+    for (const [child, parent] of Object.entries(this.config.departmentHierarchy || {})) {
+      if (child.trim()) deptSet.add(child.trim());
+      if (typeof parent === 'string' && parent.trim()) deptSet.add(parent.trim());
+    }
+    return {
+      skillPacks: structuredClone(this.config.skillPacks || {}),
+      defaultsSkillPacks,
+      departmentSkillPacks,
+      knownDepartments: [...deptSet].sort((a, b) => a.localeCompare(b))
+    };
+  }
+
+  /**
+   * 判断用户所属飞书多层级部门链（含 departmentHierarchy 静态父部门与 subDepartments 别名）是否命中目标部门列表。
+   * 目标列表为空时表示不限制（返回 true）。
+   */
+  public matchesAnyDepartment(department: unknown, allowedDepartments?: readonly string[]): boolean {
+    if (!Array.isArray(allowedDepartments) || allowedDepartments.length === 0) return true;
+    const targets = new Set(allowedDepartments.map((d) => normalizeDeptName(d).toLowerCase()).filter(Boolean));
+    if (targets.size === 0) return true;
+    const parts = splitDepartmentPath(department);
+    if (parts.length === 0) return false;
+    for (const part of parts) {
+      const visited = new Set<string>();
+      let cur: string | undefined = part;
+      while (cur) {
+        const norm = normalizeDeptName(cur).toLowerCase();
+        if (!norm || visited.has(norm)) break;
+        visited.add(norm);
+        if (targets.has(norm)) return true;
+        // 兼容在 departments.<parent>.subDepartments 中声明的别名映射
+        for (const [deptKey, policy] of Object.entries(this.config.departments || {})) {
+          if (policy?.subDepartments?.some((sub) => typeof sub === 'string' && normalizeDeptName(sub).toLowerCase() === norm)) {
+            if (targets.has(normalizeDeptName(deptKey).toLowerCase())) return true;
+          }
+        }
+        cur = this.findParentDepartment(cur);
+      }
+    }
+    return false;
   }
 
   /**
@@ -222,23 +330,6 @@ export class AccessPolicy {
     return parts.length > 0 && this.isAllowedRootDepartment(parts[0]);
   }
 
-  private findDepartmentPolicy(name: string): DepartmentPolicy | undefined {
-    const direct = this.matchDepartment(name);
-    if (direct) return direct;
-
-    const visited = new Set<string>();
-    let current: string | undefined = name;
-    while (current && !visited.has(current.toLowerCase())) {
-      visited.add(current.toLowerCase());
-      const parent = this.findParentDepartment(current);
-      if (!parent || parent.toLowerCase() === current.toLowerCase()) break;
-      const parentMatch = this.matchDepartment(parent);
-      if (parentMatch) return parentMatch;
-      current = parent;
-    }
-    return undefined;
-  }
-
   public static fromFile(filePath: string, options: { required?: boolean } = {}): AccessPolicy {
     const absolutePath = path.resolve(expandTilde(filePath));
     if (!fs.existsSync(absolutePath)) {
@@ -321,30 +412,60 @@ export class AccessPolicy {
     return result;
   }
 
+  private collectDepartmentPolicyChain(department: unknown): DepartmentPolicy[] {
+    const chain: DepartmentPolicy[] = [];
+    const seen = new Set<DepartmentPolicy>();
+    const addPolicy = (policy?: DepartmentPolicy) => {
+      if (policy && !seen.has(policy)) {
+        seen.add(policy);
+        chain.push(policy);
+      }
+    };
+    const parts = splitDepartmentPath(department);
+    for (const part of [...parts].reverse()) {
+      const visited = new Set<string>();
+      let current: string | undefined = part;
+      while (current && !visited.has(current.toLowerCase())) {
+        visited.add(current.toLowerCase());
+        addPolicy(this.matchDepartment(current));
+        const parent = this.findParentDepartment(current);
+        if (!parent || parent.toLowerCase() === current.toLowerCase()) break;
+        current = parent;
+      }
+    }
+    return chain;
+  }
+
   public resolve(principal: LarkPrincipal): ResolvedAccessPolicy {
     const defaults = this.config.defaults || {};
-    const departments = splitDepartmentPath(principal.user.department);
-    const matched = [...departments].reverse().map((name) => this.findDepartmentPolicy(name)).find(Boolean);
-    const packIds = matched?.skillPacks === undefined
+    const chain = this.collectDepartmentPolicyChain(principal.user.department);
+    const skillPacksPolicy = chain.find((p) => p.skillPacks !== undefined);
+    const skillsPolicy = chain.find((p) => p.skills !== undefined);
+    const promptPolicy = chain.find((p) => typeof p.prompt === 'string' && p.prompt.trim().length > 0);
+    const defaultSkillPackPolicy = chain.find((p) => typeof p.defaultSkillPack === 'string' && p.defaultSkillPack.trim().length > 0);
+    const modelsPolicy = chain.find((p) => p.models !== undefined);
+    const defaultModelPolicy = chain.find((p) => p.defaultModel !== undefined);
+
+    const packIds = skillPacksPolicy === undefined
       ? (Array.isArray(defaults.skillPacks) ? defaults.skillPacks.filter((item): item is string => typeof item === 'string' && item.trim().length > 0) : [])
-      : (Array.isArray(matched.skillPacks) ? matched.skillPacks.filter((item): item is string => typeof item === 'string' && item.trim().length > 0) : []);
-    const skills = matched?.skills !== undefined ? normalizeSkills(matched.skills) : normalizeSkills(defaults.skills);
+      : (Array.isArray(skillPacksPolicy.skillPacks) ? skillPacksPolicy.skillPacks.filter((item): item is string => typeof item === 'string' && item.trim().length > 0) : []);
+    const skills = skillsPolicy !== undefined ? normalizeSkills(skillsPolicy.skills) : normalizeSkills(defaults.skills);
     for (const packId of packIds) {
       for (const skill of normalizeSkills(this.config.skillPacks?.[packId]?.skills)) skills.add(skill);
     }
-    const configuredPrompt = typeof matched?.prompt === 'string' ? matched.prompt.trim() : '';
+    const configuredPrompt = typeof promptPolicy?.prompt === 'string' ? promptPolicy.prompt.trim() : '';
     const fallbackPrompt = typeof defaults.prompt === 'string' ? defaults.prompt.trim() : '';
     const promptId = configuredPrompt || fallbackPrompt;
     const prompt = promptId.toLowerCase() === PROMPT_NONE
       ? ''
       : (this.promptContent(promptId) || this.promptContent(fallbackPrompt));
     const globalPrompt = this.resolveGlobalPrompt();
-    const defaultSkillPack = matched?.defaultSkillPack || defaults.defaultSkillPack || packIds[0];
-    const models = matched?.models !== undefined
-      ? normalizeModels(matched.models)
+    const defaultSkillPack = defaultSkillPackPolicy?.defaultSkillPack || defaults.defaultSkillPack || packIds[0];
+    const models = modelsPolicy !== undefined
+      ? normalizeModels(modelsPolicy.models)
       : normalizeModels(defaults.models);
-    const defaultModel = matched?.defaultModel !== undefined
-      ? normalizeModel(matched.defaultModel)
+    const defaultModel = defaultModelPolicy !== undefined
+      ? normalizeModel(defaultModelPolicy.defaultModel)
       : normalizeModel(defaults.defaultModel) || models[0];
     return { skills, skillPacks: packIds, defaultSkillPack, globalPrompt, prompt, models, defaultModel };
   }

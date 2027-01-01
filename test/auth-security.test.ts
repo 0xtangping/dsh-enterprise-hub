@@ -11,6 +11,7 @@ import { sessionManager } from '../src/server/session-manager.ts';
 import { resolveDefaultSessionOwnerPath, SessionScoper } from '../src/server/session-scoper.ts';
 import { UserCredentialStore } from '../src/server/user-credentials.ts';
 import { AccessPolicy } from '../src/server/access-policy.ts';
+import { ManagedConfigStore } from '../src/server/managed-config.ts';
 import { WorkspacePolicy } from '../src/server/workspace-policy.ts';
 import { resolveDshHomeDir, resolveDshStoragePath } from '../src/utils/storage-utils.ts';
 import { LARK_SESSION_COOKIE_NAME } from '../src/types.ts';
@@ -696,7 +697,7 @@ test('OAuth state 绑定登录 Cookie，Mock 登录仅允许直接 loopback 请�
     socket: { remoteAddress: '127.0.0.1', localAddress: '127.0.0.1' }
   }, realLogin);
   assert.equal(realLogin.status, 200);
-  assert.match(realLogin.body, /进入 Lark 扫码授权/);
+  assert.match(realLogin.body, /使用 Lark 授权登录/);
   const realAuthorize = respond();
   await realRoutes.get('/api/auth/lark/login')({
     method: 'GET', url: '/api/auth/lark/login?start=1', headers: { host: '127.0.0.1:3080' },
@@ -2492,6 +2493,310 @@ test('/plugins/lark-link/* 管理路由必须强制鉴权且仅允许管理员�
     dispose();
     sessionManager.deleteSession(adminSession.token);
     sessionManager.deleteSession(ordinarySession.token);
+  }
+});
+
+test('首次启动引导页、Setup Token 安全隔离、本机体验模式与保存凭据后自动吊销', async (context) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-setup-wizard-'));
+  try {
+    const credValues = new Map<string, string>();
+    const credentials = {
+      async resolve(ref: string) {
+        const value = credValues.get(String(ref));
+        return value ? { value, source: 'file' } : undefined;
+      },
+      async set(ref: string, value: string) {
+        credValues.set(String(ref), value);
+      }
+    };
+    const oauthService = new LarkOAuthService({}, credentials);
+    const managedStore = new ManagedConfigStore(path.join(tmpDir, 'managed.json'));
+    const sharedDir = path.join(tmpDir, 'missing-shared-dir');
+    const independentDir = path.join(tmpDir, 'independent');
+    const workspacePolicy = new WorkspacePolicy({
+      sharedWorkspacePath: sharedDir,
+      independentWorkspaceRoot: independentDir,
+      independentSessionAccessPath: path.join(tmpDir, 'independent-access.json')
+    });
+    workspacePolicy.setSetupTrialCheck(() => oauthService.isConfiguredSync() === false);
+    // attachRegistry 自动创建缺失的 sharedWorkspacePath
+    let registeredPath = '';
+    const registeredWorkspaces: Array<{ id: string; path: string }> = [];
+    await workspacePolicy.attachRegistry({
+      create: async (p: string) => {
+        if (!registeredPath) registeredPath = p;
+        const ws = { id: `ws_${registeredWorkspaces.length + 1}`, path: p };
+        registeredWorkspaces.push(ws);
+        return ws;
+      },
+      list: () => registeredWorkspaces
+    });
+    assert.equal(fs.existsSync(sharedDir), true);
+    assert.equal(registeredPath, fs.realpathSync(sharedDir));
+
+    const credStore = new UserCredentialStore(path.join(tmpDir, 'user-creds.json'), 'master-key-for-test');
+    const setupToken = 'test_setup_token_1234567890';
+    const routes = new Map<string, any>();
+    registerAuthRoutes(
+      { register(route: any) { routes.set(route.path, route.handler); } },
+      oauthService,
+      {
+        credentials,
+        credentialStore: credStore,
+        workspacePolicy,
+        setupToken,
+        onSetupOAuthSaved: (platform) => {
+          managedStore.update({ oauthPlatform: platform }, 'local_setup');
+        }
+      }
+    );
+
+    const makeReq = (opts: {
+      method?: string;
+      url: string;
+      headers?: Record<string, string>;
+      body?: string;
+      remoteAddress?: string;
+    }) => {
+      const chunks = opts.body ? [Buffer.from(opts.body, 'utf8')] : [];
+      return {
+        method: opts.method || 'GET',
+        url: opts.url,
+        headers: { host: '127.0.0.1:3080', ...(opts.headers || {}) },
+        socket: { remoteAddress: opts.remoteAddress || '127.0.0.1', localAddress: '127.0.0.1' },
+        async *[Symbol.asyncIterator]() {
+          for (const c of chunks) yield c;
+        }
+      };
+    };
+    const makeRes = () => ({
+      status: 0,
+      headers: {} as Record<string, any>,
+      body: '',
+      writeHead(status: number, headers: Record<string, any> = {}) { this.status = status; this.headers = headers; },
+      end(body = '') { this.body = body; }
+    });
+
+    // 1. 非本机或携带反向代理头访问：保持 Fail-Close，不渲染引导页且 setup 接口一律 403
+    const remoteLogin = makeRes();
+    await routes.get('/api/auth/lark/login')(makeReq({ url: '/api/auth/lark/login', remoteAddress: '10.0.0.9' }), remoteLogin);
+    assert.equal(remoteLogin.status, 200);
+    assert.match(remoteLogin.body, /OAuth 尚未配置/);
+    assert.doesNotMatch(remoteLogin.body, /\/api\/auth\/setup\/unlock/);
+
+    const proxiedLogin = makeRes();
+    await routes.get('/api/auth/lark/login')(makeReq({
+      url: `/api/auth/lark/login?setupToken=${setupToken}`,
+      headers: { 'x-forwarded-for': '203.0.113.5' }
+    }), proxiedLogin);
+    assert.equal(proxiedLogin.status, 200);
+    assert.match(proxiedLogin.body, /OAuth 尚未配置/);
+
+    const proxiedTrial = makeRes();
+    await routes.get('/api/auth/setup/trial')(makeReq({
+      method: 'POST',
+      url: '/api/auth/setup/trial',
+      headers: { accept: 'application/json', 'x-forwarded-host': 'ai.example.com' },
+      body: `setupToken=${setupToken}`
+    }), proxiedTrial);
+    assert.equal(proxiedTrial.status, 403);
+    assert.equal(JSON.parse(proxiedTrial.body).error, 'setup-loopback-only');
+
+    const protoProxiedTrial = makeRes();
+    await routes.get('/api/auth/setup/trial')(makeReq({
+      method: 'POST',
+      url: '/api/auth/setup/trial',
+      headers: { accept: 'application/json', 'x-forwarded-proto': 'https' },
+      body: `setupToken=${setupToken}`
+    }), protoProxiedTrial);
+    assert.equal(protoProxiedTrial.status, 403);
+    assert.equal(JSON.parse(protoProxiedTrial.body).error, 'setup-loopback-only');
+
+    // 2. 跨站 POST 拦截 403
+    const crossSiteTrial = makeRes();
+    await routes.get('/api/auth/setup/trial')(makeReq({
+      method: 'POST',
+      url: '/api/auth/setup/trial',
+      headers: { accept: 'application/json', 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' },
+      body: `setupToken=${setupToken}`
+    }), crossSiteTrial);
+    assert.equal(crossSiteTrial.status, 403);
+    assert.equal(JSON.parse(crossSiteTrial.body).error, 'cross-site-request-rejected');
+
+    // 3. 本机直连未解锁：展示 Setup Token 验证页及本机自救命令
+    const lockedRes = makeRes();
+    await routes.get('/api/auth/lark/login')(makeReq({ url: '/api/auth/lark/login' }), lockedRes);
+    assert.equal(lockedRes.status, 200);
+    assert.match(lockedRes.body, /\/api\/auth\/setup\/unlock/);
+    assert.match(lockedRes.body, /cat ~\/\.dsh\/enterprise_hub_setup_token/);
+
+    // 错误 token 拒绝
+    const badUnlock = makeRes();
+    await routes.get('/api/auth/setup/unlock')(makeReq({
+      method: 'POST',
+      url: '/api/auth/setup/unlock',
+      headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080' },
+      body: 'setupToken=wrong_token'
+    }), badUnlock);
+    assert.equal(badUnlock.status, 403);
+
+    // 4. 通过 ?setupToken= 解锁，拿到 HttpOnly Cookie 并渲染路径 1 + 路径 2
+    const unlockViaQuery = makeRes();
+    await routes.get('/api/auth/lark/login')(makeReq({ url: `/api/auth/lark/login?setupToken=${setupToken}` }), unlockViaQuery);
+    assert.equal(unlockViaQuery.status, 302);
+    assert.equal(unlockViaQuery.headers.Location, '/api/auth/lark/login');
+    const setupCookie = String(unlockViaQuery.headers['Set-Cookie']).split(';')[0];
+    assert.ok(setupCookie.startsWith('dsh_setup_token='));
+
+    const unlockedPage = makeRes();
+    await routes.get('/api/auth/lark/login')(makeReq({
+      url: '/api/auth/lark/login',
+      headers: { cookie: setupCookie }
+    }), unlockedPage);
+    assert.equal(unlockedPage.status, 200);
+    assert.match(unlockedPage.body, /\/api\/auth\/setup\/oauth/);
+    assert.match(unlockedPage.body, /\/api\/auth\/setup\/trial/);
+    assert.match(unlockedPage.body, /http:\/\/127\.0\.0\.1:3080\/api\/auth\/lark\/callback/);
+
+    // 5. 路径 2：开启本机体验管理员会话
+    const trialRes = makeRes();
+    await routes.get('/api/auth/setup/trial')(makeReq({
+      method: 'POST',
+      url: '/api/auth/setup/trial',
+      headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080', cookie: setupCookie }
+    }), trialRes);
+    assert.equal(trialRes.status, 200);
+    const trialSessionCookie = String(trialRes.headers['Set-Cookie']).split(';')[0];
+    assert.ok(trialSessionCookie.startsWith(`${LARK_SESSION_COOKIE_NAME}=`));
+
+    const meTrial = makeRes();
+    await routes.get('/api/auth/me')(makeReq({
+      url: '/api/auth/me',
+      headers: { cookie: trialSessionCookie }
+    }), meTrial);
+    const meTrialJson = JSON.parse(meTrial.body);
+    assert.equal(meTrialJson.authenticated, true);
+    assert.equal(meTrialJson.setupTrialMode, true);
+    assert.equal(meTrialJson.role, 'administrator');
+
+    // 体验会话严禁签发持久化 API Token（防止 OAuth 配置后跨网绕过）
+    const trialTokenMint = makeRes();
+    await routes.get('/api/auth/api-tokens')(makeReq({
+      method: 'POST',
+      url: '/api/auth/api-tokens',
+      headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080', cookie: trialSessionCookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'should-block' })
+    }), trialTokenMint);
+    assert.equal(trialTokenMint.status, 403);
+    assert.equal(JSON.parse(trialTokenMint.body).error, 'setup-trial-forbidden');
+
+    // 验证中间件在体验态豁免个人 LLM_API_KEY 强制门禁，并在 OAuth 配好后立刻拒绝
+    let webHandler: any;
+    let entryUrlHandler: any;
+    const disposeWeb = installWebAuthentication({}, credStore, workspacePolicy, [], {
+      ctx: {
+        on(event: string, fn: any) {
+          if (event === 'webserver/request') webHandler = fn;
+          if (event === 'webserver/entry-url') entryUrlHandler = fn;
+          return () => {};
+        }
+      },
+      requirePrimaryCredential: true,
+      verifySetupTrialSession: async () => !(await oauthService.isConfigured()),
+      isSetupTrialActiveSync: () => oauthService.isConfiguredSync() === false,
+      getSetupEntryUrl: (baseUrl) => oauthService.isConfiguredSync() === false ? `${baseUrl}/api/auth/lark/login?setupToken=${setupToken}` : undefined
+    });
+    try {
+      const entries: Array<{ label: string; url: string }> = [];
+      entryUrlHandler('http://127.0.0.1:3080', entries);
+      assert.ok(entries.some((e) => e.url.includes(`setupToken=${setupToken}`)));
+
+      const apiDuringTrial = makeRes();
+      let passed = false;
+      await webHandler({ url: '/api/sessions', headers: { cookie: trialSessionCookie } }, apiDuringTrial, async () => { passed = true; });
+      assert.equal(passed, true, '本机体验管理员应豁免首次个人 API Key 门禁');
+
+      // 6. 路径 1：在线探针拦截无效凭据（绝不保存锁死）；合法凭据保存后热切换 feishu + 自动吊销体验会话 + setup 接口立即 403
+      context.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        assert.equal(url, 'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal');
+        const payload = JSON.parse(String(init?.body || '{}'));
+        if (payload.app_id === 'cli_demo123456' && payload.app_secret === 'sec_demo654321') {
+          return new Response(JSON.stringify({ code: 0, tenant_access_token: 't-verified' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        return new Response(JSON.stringify({ code: 10014, msg: 'invalid secret' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      });
+
+      const badSaveOAuth = makeRes();
+      await routes.get('/api/auth/setup/oauth')(makeReq({
+        method: 'POST',
+        url: '/api/auth/setup/oauth',
+        headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080', cookie: setupCookie },
+        body: 'platform=feishu&appId=cli_demo123456&appSecret=wrong_secret'
+      }), badSaveOAuth);
+      assert.equal(badSaveOAuth.status, 400);
+      assert.equal(JSON.parse(badSaveOAuth.body).error, 'invalid-credentials');
+      assert.equal(credValues.has('LARK_APP_ID'), false, '无效凭据不得写入凭据库以免锁死引导页');
+
+      const saveOAuth = makeRes();
+      await routes.get('/api/auth/setup/oauth')(makeReq({
+        method: 'POST',
+        url: '/api/auth/setup/oauth',
+        headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080', cookie: setupCookie },
+        body: 'platform=feishu&appId=cli_demo123456&appSecret=sec_demo654321'
+      }), saveOAuth);
+      assert.equal(saveOAuth.status, 200);
+      assert.equal(credValues.get('LARK_APP_ID'), 'cli_demo123456');
+      assert.equal(credValues.get('LARK_APP_SECRET'), 'sec_demo654321');
+      assert.equal(oauthService.config.platform, 'feishu');
+      assert.equal(oauthService.config.apiBaseUrl, 'https://open.feishu.cn');
+      assert.equal(managedStore.getOverrides()?.oauthPlatform, 'feishu');
+
+      // reset('all') 保留 oauthPlatform 持久化
+      managedStore.reset('all');
+      assert.equal(managedStore.getOverrides()?.oauthPlatform, 'feishu');
+
+      // 体验会话已被吊销，/api/auth/me 和受保护 API 立即返回未认证
+      const meAfterSave = makeRes();
+      await routes.get('/api/auth/me')(makeReq({
+        url: '/api/auth/me',
+        headers: { cookie: trialSessionCookie }
+      }), meAfterSave);
+      assert.equal(JSON.parse(meAfterSave.body).authenticated, false);
+
+      const apiAfterSave = makeRes();
+      let passedAfter = false;
+      await webHandler({ url: '/api/sessions', headers: { cookie: trialSessionCookie } }, apiAfterSave, async () => { passedAfter = true; });
+      assert.equal(passedAfter, false);
+      assert.equal(apiAfterSave.status, 401);
+
+      // 再次调用 setup 接口返回 403 oauth-already-configured
+      const retryTrial = makeRes();
+      await routes.get('/api/auth/setup/trial')(makeReq({
+        method: 'POST',
+        url: '/api/auth/setup/trial',
+        headers: { accept: 'application/json', origin: 'http://127.0.0.1:3080', cookie: setupCookie }
+      }), retryTrial);
+      assert.equal(retryTrial.status, 403);
+      assert.equal(JSON.parse(retryTrial.body).error, 'oauth-already-configured');
+
+      // 登录页热生效为「使用 飞书 授权登录」
+      const configuredLogin = makeRes();
+      await routes.get('/api/auth/lark/login')(makeReq({ url: '/api/auth/lark/login?setupSaved=1' }), configuredLogin);
+      assert.equal(configuredLogin.status, 200);
+      assert.match(configuredLogin.body, /使用 飞书 授权登录/);
+      assert.match(configuredLogin.body, /已保存 飞书 应用配置并热生效/);
+    } finally {
+      disposeWeb();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 

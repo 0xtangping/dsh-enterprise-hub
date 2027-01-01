@@ -222,6 +222,8 @@ export interface WorkflowItemConfig {
   name: string;
   summary: string;
   skills: string[];
+  /** 可选可见部门列表（留空表示全员可见；配置后支持按飞书多层级部门链自动回溯匹配）。 */
+  departments?: string[];
   defaultCodeDir?: string;
   defaultWorktreeDir?: string;
   configCommandTemplate?: string;
@@ -578,16 +580,20 @@ export function resolveWorkflowsConfig(items?: readonly WorkflowItemConfig[]): W
   if (!Array.isArray(items)) return [];
   return items
     .filter((item): item is WorkflowItemConfig => Boolean(item && trimStr(item.id) && trimStr(item.name)))
-    .map((item) => ({
-      id: trimStr(item.id),
-      name: trimStr(item.name),
-      summary: trimStr(item.summary),
-      skills: stringList(item.skills),
-      ...(trimStr(item.defaultCodeDir) ? { defaultCodeDir: trimStr(item.defaultCodeDir) } : {}),
-      ...(trimStr(item.defaultWorktreeDir) ? { defaultWorktreeDir: trimStr(item.defaultWorktreeDir) } : {}),
-      ...(trimStr(item.configCommandTemplate) ? { configCommandTemplate: trimStr(item.configCommandTemplate) } : {}),
-      ...(trimStr(item.promptTemplate) ? { promptTemplate: trimStr(item.promptTemplate) } : {})
-    }));
+    .map((item) => {
+      const departments = stringList(item.departments);
+      return {
+        id: trimStr(item.id),
+        name: trimStr(item.name),
+        summary: trimStr(item.summary),
+        skills: stringList(item.skills),
+        ...(departments.length > 0 ? { departments } : {}),
+        ...(trimStr(item.defaultCodeDir) ? { defaultCodeDir: trimStr(item.defaultCodeDir) } : {}),
+        ...(trimStr(item.defaultWorktreeDir) ? { defaultWorktreeDir: trimStr(item.defaultWorktreeDir) } : {}),
+        ...(trimStr(item.configCommandTemplate) ? { configCommandTemplate: trimStr(item.configCommandTemplate) } : {}),
+        ...(trimStr(item.promptTemplate) ? { promptTemplate: trimStr(item.promptTemplate) } : {})
+      };
+    });
 }
 
 /**

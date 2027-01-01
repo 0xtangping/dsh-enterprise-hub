@@ -1,6 +1,7 @@
 import type { LarkPrincipal } from '../types.ts';
 import { attachPrincipalToPeer, currentPrincipal, principalFor, runWithPrincipal } from './auth-context.ts';
 import { canConverseInSession } from './gateway-authorization.ts';
+import { LOCAL_SETUP_TRIAL_PRINCIPAL } from './oauth.ts';
 import { sessionManager } from './session-manager.ts';
 import { sessionScoper, type SessionScoper } from './session-scoper.ts';
 import type { UserCredentialStore } from './user-credentials.ts';
@@ -50,6 +51,9 @@ export interface WebAuthenticationOptions {
   scoper?: SessionScoper;
   requirePrimaryCredential?: boolean;
   primaryCredentialRef?: string;
+  verifySetupTrialSession?: () => Promise<boolean>;
+  isSetupTrialActiveSync?: () => boolean;
+  getSetupEntryUrl?: (baseUrl: string) => string | undefined;
 }
 
 export function revokePrincipalConnections(principal: string): void {
@@ -206,11 +210,15 @@ export function installWebAuthentication(
           const user = sessionManager.getCurrentUserFromReq(req);
           if (!user) return undefined;
           const principal = principalFor(user);
+          const isTrial = principal.key === LOCAL_SETUP_TRIAL_PRINCIPAL;
+          if (isTrial && options.isSetupTrialActiveSync?.() !== true) {
+            return undefined;
+          }
           const pathname = requestPathname(req);
           if (workspacePolicy && !workspacePolicy.isAdministrator(principal) && isPrivilegedPath(pathname)) {
             return undefined;
           }
-          if (req?.transport === 'upgrade' && requireCredential && credentialStore && !credentialStore.status(principal.key).configured) {
+          if (!isTrial && req?.transport === 'upgrade' && requireCredential && credentialStore && !credentialStore.status(principal.key).configured) {
             return undefined;
           }
           return getOrCreateTenantPeer(principal);
@@ -232,21 +240,29 @@ export function installWebAuthentication(
   const directRoutes = options.directRoutes ?? [];
 
   if (typeof ctx?.on === 'function') {
-    const disposeWebRequest = ctx.on('webserver/request', (req: any, res: any, next: () => Promise<void>) => {
+    const disposeWebRequest = ctx.on('webserver/request', async (req: any, res: any, next: () => Promise<void>) => {
       const pathname = requestPathname(req);
       const direct = directRoutes.length > 0 ? matchDirectRoute(directRoutes, pathname) : undefined;
       if (direct) return direct.handler(req, res);
 
       if (isPublicSelfAuthPath(pathname)) return next();
 
-      const user = sessionManager.getCurrentUserFromReq(req);
+      let user = sessionManager.getCurrentUserFromReq(req);
+      let isTrial = false;
+      if (user && principalFor(user).key === LOCAL_SETUP_TRIAL_PRINCIPAL) {
+        if (await options.verifySetupTrialSession?.() === true) {
+          isTrial = true;
+        } else {
+          user = null;
+        }
+      }
       if (isProtectedApiPath(pathname)) {
         if (!user) return rejectHttp(res);
         const principal = principalFor(user);
         if (workspacePolicy && !workspacePolicy.isAdministrator(principal) && isPrivilegedPath(pathname)) {
           return rejectForbidden(res);
         }
-        if (requireCredential && credentialStore && !credentialStore.status(principal.key).configured) {
+        if (!isTrial && requireCredential && credentialStore && !credentialStore.status(principal.key).configured) {
           return rejectMissingCredential(res, credentialRef);
         }
         if (pathname === BINARY_UPLOAD_FETCH_PATH) {
@@ -282,7 +298,13 @@ export function installWebAuthentication(
     if (typeof disposeWebRequest === 'function') restorers.push(disposeWebRequest);
 
     const disposeEntryUrl = ctx.on('webserver/entry-url', (baseUrl: string, entries: Array<{ label: string; url: string; open?: boolean }>) => {
-      if (Array.isArray(entries)) entries.push({ label: 'dsh web', url: baseUrl, open: false });
+      if (Array.isArray(entries)) {
+        entries.push({ label: 'dsh web', url: baseUrl, open: false });
+        const setupUrl = options.getSetupEntryUrl?.(baseUrl);
+        if (setupUrl) {
+          entries.push({ label: 'setup (首次配置引导)', url: setupUrl, open: false });
+        }
+      }
     });
     if (typeof disposeEntryUrl === 'function') restorers.push(disposeEntryUrl);
   }

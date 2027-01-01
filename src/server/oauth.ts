@@ -1,8 +1,20 @@
 import crypto from 'node:crypto';
 import type { LarkUser } from '../types.ts';
-import { resolveOAuthConfig, type OAuthConfig, type ResolvedOAuthConfig } from './plugin-config.ts';
+import { resolveOAuthConfig, type OAuthConfig, type OAuthPlatform, type ResolvedOAuthConfig } from './plugin-config.ts';
 
 export type LarkOAuthConfig = OAuthConfig;
+
+export const LOCAL_SETUP_TRIAL_PRINCIPAL = 'local_setup:trial_admin';
+export const LOCAL_SETUP_TRIAL_USER: LarkUser = Object.freeze({
+  openId: 'trial_admin',
+  unionId: 'on_local_setup_trial',
+  name: '本机体验管理员',
+  enName: 'Local Trial Admin',
+  avatarUrl: '',
+  email: 'local-trial@localhost',
+  department: '本机体验模式',
+  tenantKey: 'local_setup'
+});
 
 type OAuthFlow = 'lark' | 'mock';
 
@@ -35,11 +47,16 @@ interface LarkAppCredentials {
 export class LarkOAuthService {
   private readonly credentials?: CredentialResolver;
   public readonly config: ResolvedOAuthConfig;
+  private readonly customApiBaseUrl: boolean;
+  private readonly customAccountsBaseUrl: boolean;
   private readonly states = new Map<string, PendingOAuthState>();
   private cachedTenantToken: { token: string; expiresAt: number } | null = null;
+  private cachedConfigured: boolean | null = null;
 
   public constructor(config: LarkOAuthConfig = {}, credentials?: CredentialResolver) {
     this.credentials = credentials;
+    this.customApiBaseUrl = Boolean(typeof config.apiBaseUrl === 'string' && config.apiBaseUrl.trim());
+    this.customAccountsBaseUrl = Boolean(typeof config.accountsBaseUrl === 'string' && config.accountsBaseUrl.trim());
     this.config = resolveOAuthConfig(config);
   }
 
@@ -54,7 +71,58 @@ export class LarkOAuthService {
   }
 
   public async isConfigured(): Promise<boolean> {
-    return Boolean(await this.resolveAppCredentials());
+    const configured = Boolean(await this.resolveAppCredentials());
+    this.cachedConfigured = configured;
+    return configured;
+  }
+
+  public isConfiguredSync(): boolean | null {
+    return this.cachedConfigured;
+  }
+
+  public setPlatform(platform: OAuthPlatform): void {
+    const normalized: OAuthPlatform = platform === 'feishu' ? 'feishu' : 'lark';
+    this.config.platform = normalized;
+    this.config.platformDisplayName = normalized === 'feishu' ? '飞书' : 'Lark';
+    if (!this.customApiBaseUrl) {
+      this.config.apiBaseUrl = normalized === 'feishu' ? 'https://open.feishu.cn' : 'https://open.larksuite.com';
+    }
+    if (!this.customAccountsBaseUrl) {
+      this.config.accountsBaseUrl = normalized === 'feishu' ? 'https://accounts.feishu.cn' : 'https://accounts.larksuite.com';
+    }
+    this.cachedTenantToken = null;
+  }
+
+  public async verifyAppCredentials(
+    platform: OAuthPlatform,
+    appId: string,
+    appSecret: string
+  ): Promise<{ ok: true } | { ok: false; reason: 'invalid_credentials' | 'network_error' }> {
+    const apiBase = this.customApiBaseUrl
+      ? this.config.apiBaseUrl
+      : (platform === 'feishu' ? 'https://open.feishu.cn' : 'https://open.larksuite.com');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DEPARTMENT_LOOKUP_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${apiBase}/open-apis/auth/v3/tenant_access_token/internal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
+        signal: controller.signal
+      });
+      const data = await res.json().catch(() => null) as any;
+      if (res.ok && data?.code === 0 && typeof data?.tenant_access_token === 'string' && data.tenant_access_token) {
+        return { ok: true };
+      }
+      if (res.status >= 500 || !data) {
+        return { ok: false, reason: 'network_error' };
+      }
+      return { ok: false, reason: 'invalid_credentials' };
+    } catch {
+      return { ok: false, reason: 'network_error' };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   public isMockAuthEnabled(): boolean {

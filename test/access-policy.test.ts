@@ -192,10 +192,18 @@ test('isProviderAllowed / isModelAllowed 按部门精确放行模型', () => {
   assert.equal(legacy.isProviderAllowed(pm, 'provider-b'), true);
 });
 
-test('默认开源模板 config/access-policy.yaml 无私有部门限制且包含安全红线', () => {
+test('默认开源模板 config/access-policy.yaml 无私有部门限制、包含安全红线并预置 6 个零外部依赖技能包', () => {
   const defaultPolicy = AccessPolicy.fromFile(new URL('../config/access-policy.yaml', import.meta.url).pathname);
   assert.equal(defaultPolicy.hasDepartmentRestriction(), false);
   assert.equal(defaultPolicy.isDepartmentAllowed('Any Department'), true);
   assert.match(defaultPolicy.resolveGlobalPrompt(), /【安全红线】/);
-  assert.deepEqual(defaultPolicy.getSkillPackCatalog(), []);
+  const catalogIds = defaultPolicy.getSkillPackCatalog().map((p) => p.id);
+  assert.deepEqual(catalogIds, [
+    'business-research',
+    'prd-draft',
+    'requirement-prereview',
+    'test-case',
+    'release-check',
+    'incident-analysis'
+  ]);
 });

@@ -4,6 +4,7 @@ import type { LarkPrincipal } from '../types.ts';
 import type { AccessPolicy } from './access-policy.ts';
 import type { ApiTokenStore, StoredApiTokenRecord } from './api-tokens.ts';
 import { attachPrincipalToPeer, runWithPrincipal } from './auth-context.ts';
+import { LOCAL_SETUP_TRIAL_PRINCIPAL } from './oauth.ts';
 import { canonicalizePath, expandTilde } from '../utils/path-utils.ts';
 import { sanitizeOrdinaryQuestionRequest } from './ordinary-user-transcript.ts';
 import { sessionScoper as defaultSessionScoper, type SessionScoper } from './session-scoper.ts';
@@ -528,6 +529,10 @@ export class ChatApiService {
     }
 
     const principal = verified.principal;
+    if (principal.key === LOCAL_SETUP_TRIAL_PRINCIPAL) {
+      sendJson(res, 401, { error: 'invalid-api-token', message: '接口令牌无效' });
+      return null;
+    }
     const isAdmin = this.workspacePolicy?.isAdministrator(principal) === true;
     if (this.accessPolicy && !isAdmin) {
       const rawDept = typeof principal.user.department === 'string' ? principal.user.department.trim() : '';

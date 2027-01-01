@@ -73,6 +73,17 @@ class SessionManager {
     this.sessions.delete(token);
   }
 
+  public deleteSessionsByPrincipal(principalKey: string): number {
+    let removed = 0;
+    for (const [token, session] of this.sessions) {
+      if (`${session.user.tenantKey}:${session.user.openId}` === principalKey) {
+        this.sessions.delete(token);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
   private readHeader(headers: unknown, name: string): string | undefined {
     if (!headers || typeof headers !== 'object') return undefined;
     if (typeof (headers as Headers).get === 'function') {

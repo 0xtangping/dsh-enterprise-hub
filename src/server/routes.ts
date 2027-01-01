@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -8,7 +9,13 @@ import { resolveDshHomeDir } from '../utils/storage-utils.ts';
 import { API_TOKEN_POLICY_LIMITS, type ApiTokenStore } from './api-tokens.ts';
 import { revokePrincipalConnections } from './api-authorization.ts';
 import { principalKey } from './auth-context.ts';
-import { LarkOAuthService } from './oauth.ts';
+import {
+  LARK_APP_ID_REF,
+  LARK_APP_SECRET_REF,
+  LarkOAuthService,
+  LOCAL_SETUP_TRIAL_PRINCIPAL,
+  LOCAL_SETUP_TRIAL_USER
+} from './oauth.ts';
 import { sessionManager } from './session-manager.ts';
 import { sessionScoper as defaultSessionScoper, type SessionScoper } from './session-scoper.ts';
 import { isSkillPack, type SkillPackStore } from './skill-packs.ts';
@@ -26,6 +33,7 @@ import {
 } from './provider-directory-policy.ts';
 import type { WorkspacePolicy } from './workspace-policy.ts';
 import type { AccessPolicy } from './access-policy.ts';
+import type { ManagedConfigResetScope } from './managed-config.ts';
 import {
   isWhitelistFeature,
   type WhitelistFeature,
@@ -41,6 +49,7 @@ import {
   resolveTokenOnboardingConfig,
   type BillingQuotaConfig,
   type ClientUiConfig,
+  type OAuthPlatform,
   type ResolvedBillingQuotaConfig,
   type ResolvedBrandingConfig,
   type ResolvedExtraCredentialConfig,
@@ -49,11 +58,29 @@ import {
 } from './plugin-config.ts';
 
 const OAUTH_STATE_COOKIE_NAME = 'dsh_lark_oauth_state';
+const SETUP_TOKEN_COOKIE_NAME = 'dsh_setup_token';
+
+const SETUP_ERROR_MESSAGES: Record<string, string> = {
+  invalid_token: '一次性本机启动口令（Setup Token）无效或已过期，请从 dsh web 终端启动日志复制最新口令。',
+  missing_fields: '请完整填写 App ID 与 App Secret。',
+  invalid_format: 'App ID / App Secret 格式无效（仅允许可见 ASCII 字符，长度 4~256，不能包含空格或中文）。',
+  invalid_credentials: 'App ID 或 App Secret 校验未通过，请检查凭证是否正确，或确认「飞书（国内版）/ Lark（国际版）」未选反。',
+  verify_network_error: '无法连接飞书 / Lark 开放平台校验凭证，请检查网络或确认平台版本未选反。',
+  credentials_readonly: '当前凭据服务不支持在线写入，请将 LARK_APP_ID 与 LARK_APP_SECRET 写入 ~/.dsh/.env 后刷新页面。',
+  save_failed: '保存凭据失败，请检查 ~/.dsh 目录权限后重试。'
+};
 
 export interface ExtraCredentialRouteBinding {
   config: ResolvedExtraCredentialConfig;
   store: UserCredentialStore;
   verifier?: CredentialKeyVerifier;
+}
+
+export interface ManagedConfigController {
+  getSnapshot: () => Record<string, unknown>;
+  update: (patch: Record<string, unknown>, updatedBy?: string) => Record<string, unknown>;
+  reset: (scope: ManagedConfigResetScope) => Record<string, unknown>;
+  getWorkflowsForPrincipal: (principal: LarkPrincipal | undefined, administrator: boolean) => ClientUiConfig['workflows'];
 }
 
 export interface AuthRoutesOptions {
@@ -75,7 +102,10 @@ export interface AuthRoutesOptions {
   billingQuota?: BillingQuotaConfig | ResolvedBillingQuotaConfig;
   gatedMcp?: ResolvedGatedMcpConfig;
   uiConfig?: ClientUiConfig;
+  managedConfig?: ManagedConfigController;
   restartPreflight?: () => Promise<RestartPreflightResult>;
+  setupToken?: string;
+  onSetupOAuthSaved?: (platform: OAuthPlatform) => void | Promise<void>;
 }
 
 export type RestartPreflightResult = { ok: true } | { ok: false; error: string };
@@ -200,26 +230,117 @@ function escapeHtml(str: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-function sendLoginPage(
-  res: any,
-  configured: boolean,
-  mockEnabled: boolean,
-  loggedOut: boolean,
-  branding: ResolvedBrandingConfig,
-  platformName: string
-): void {
+interface LoginPageOptions {
+  configured: boolean;
+  mockEnabled: boolean;
+  loggedOut: boolean;
+  branding: ResolvedBrandingConfig;
+  platform: OAuthPlatform;
+  platformName: string;
+  redirectUri: string;
+  setupMode: 'none' | 'locked' | 'unlocked';
+  setupSaved: boolean;
+  setupError: string;
+  canSaveCredentials: boolean;
+}
+
+function sendLoginPage(res: any, opts: LoginPageOptions): void {
+  const {
+    configured,
+    mockEnabled,
+    loggedOut,
+    branding,
+    platform,
+    platformName,
+    redirectUri,
+    setupMode,
+    setupSaved,
+    setupError,
+    canSaveCredentials
+  } = opts;
   const safeAppName = escapeHtml(branding.appName);
   const safePlatform = escapeHtml(platformName);
-  const actionHref = configured ? '/api/auth/lark/login?start=1' : '/api/auth/lark/login?mock=developer';
-  const actionLabel = configured ? `进入 ${safePlatform} 扫码授权` : '使用本机测试身份授权';
-  const environmentHint = configured
-    ? `点击后进入 ${safePlatform} 官方授权页面，请使用 ${safePlatform} 扫码完成身份验证。`
-    : `当前未配置 ${safePlatform} 应用，仅开放 loopback 本机测试授权。`;
-  const loggedOutNotice = loggedOut ? '<div class="notice">已安全退出登录</div>' : '';
-  const action = configured || mockEnabled
-    ? `<a class="authorize" href="${actionHref}">${actionLabel}</a>`
-    : `<div class="error">${safePlatform} OAuth 尚未配置，请联系${escapeHtml(branding.supportContact)}。</div>`;
-  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safePlatform} 授权登录 · ${safeAppName}</title><style>:root { color-scheme: light; font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; } * { box-sizing: border-box; } body { margin: 0; min-height: 100vh; display: grid; place-items: center; color: #1f2329; background: #f5f6f8; } main { width: min(92vw, 420px); padding: 36px 36px 32px; text-align: center; border: 1px solid #e5e7eb; border-radius: 20px; background: #fff; box-shadow: 0 12px 32px rgba(31,35,41,.08); } .brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 28px; color: #0c73ed; font-size: 24px; font-weight: 700; letter-spacing: .02em; } .logo { display: flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; } .logo svg { width: 100%; height: 100%; display: block; } .scan { width: 112px; height: 112px; margin: 0 auto 26px; display: grid; place-items: center; border: 1px solid #dbe4ff; border-radius: 20px; background: #f4f7ff; } .scan svg { width: 66px; height: 66px; color: #3370ff; } h1 { margin: 0 0 12px; color: #1f2329; font-size: 24px; line-height: 1.3; } p { margin: 0 auto 28px; color: #646a73; font-size: 14px; line-height: 1.7; } .authorize { display: block; width: 100%; padding: 12px 18px; color: white; font-weight: 600; text-decoration: none; border-radius: 10px; background: #3370ff; box-shadow: 0 4px 12px rgba(51,112,255,.2); transition: background-color .15s ease,box-shadow .15s ease; } .authorize:hover { background: #285cc4; box-shadow: 0 6px 16px rgba(51,112,255,.24); } .notice { margin: -8px 0 22px; padding: 10px 12px; color: #237b4b; border: 1px solid #b7ebc6; border-radius: 10px; background: #f0fff4; font-size: 13px; } .error { padding: 12px; color: #d03050; border: 1px solid #ffd0d8; border-radius: 10px; background: #fff2f4; font-size: 14px; } footer { margin-top: 22px; color: #8f959e; font-size: 12px; }</style></head><body><main><div class="brand"><span class="logo">${branding.logoSvg}</span><span>${safeAppName}</span></div><div class="scan" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-4a4 4 0 0 0-4 4v4m36-8h4a4 4 0 0 1 4 4v4M10 46v4a4 4 0 0 0 4 4h4m28 0h4a4 4 0 0 0 4-4v-4"/><rect x="18" y="18" width="10" height="10" rx="2"/><rect x="36" y="18" width="10" height="10" rx="2"/><rect x="18" y="36" width="10" height="10" rx="2"/><path d="M36 36h4v4h-4zm8 4h2v6h-6v-2m-4 2h2"/></svg></div><h1>${safePlatform} 授权登录</h1><p>${environmentHint}</p>${loggedOutNotice}${action}<footer>认证完成后自动返回 ${safeAppName}</footer></main></body></html>`;
+  const safeRedirectUri = escapeHtml(redirectUri);
+  const setupErrorText = setupError ? SETUP_ERROR_MESSAGES[setupError] || '' : '';
+  const shieldIcon = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M32 8 12 16v14c0 13.5 8.6 24.4 20 28 11.4-3.6 20-14.5 20-28V16L32 8Z"/><path d="m23 32 6 6 12-13"/></svg>';
+  const notices = [
+    loggedOut ? '<div class="notice">已安全退出登录</div>' : '',
+    setupSaved ? `<div class="notice">已保存 ${safePlatform} 应用配置并热生效，可直接授权登录。</div>` : '',
+    setupErrorText ? `<div class="error">${escapeHtml(setupErrorText)}</div>` : ''
+  ].filter(Boolean).join('');
+
+  let cardMaxWidth = '420px';
+  let bodyContent = '';
+  let pageTitle = `${safePlatform} 授权登录 · ${safeAppName}`;
+  let footerText = `认证完成后自动返回 ${safeAppName}`;
+
+  if (configured || mockEnabled || setupMode === 'none') {
+    const actionHref = configured ? '/api/auth/lark/login?start=1' : '/api/auth/lark/login?mock=developer';
+    const actionLabel = configured ? `使用 ${safePlatform} 授权登录` : '使用本机测试身份授权';
+    const environmentHint = configured
+      ? `点击后跳转至 ${safePlatform} 官方授权页完成身份验证（当前浏览器已登录时可直接一键授权，未登录支持扫码）。`
+      : `当前未配置 ${safePlatform} 应用，仅开放 loopback 本机测试授权。`;
+    const action = configured || mockEnabled
+      ? `<a class="authorize" href="${actionHref}">${actionLabel}</a>`
+      : `<div class="error">${safePlatform} OAuth 尚未配置，请联系${escapeHtml(branding.supportContact)}。</div>`;
+    bodyContent = `<div class="scan" aria-hidden="true">${shieldIcon}</div><h1>${safePlatform} 授权登录</h1><p>${environmentHint}</p>${notices}${action}`;
+  } else if (setupMode === 'locked') {
+    cardMaxWidth = '460px';
+    pageTitle = `首次启动引导 · ${safeAppName}`;
+    footerText = '仅限本机 127.0.0.1 直连访问 · 配置 OAuth 后自动关闭';
+    bodyContent = [
+      `<div class="scan" aria-hidden="true">${shieldIcon}</div>`,
+      '<h1>首次启动配置引导</h1>',
+      '<p>当前尚未配置飞书 / Lark OAuth。请直接点击 <code>dsh web</code> 启动终端打印的 <strong>setup (首次配置引导)</strong> 链接；若从图形界面或后台启动看不到终端，可在本机终端执行以下命令获取一次性口令：</p>',
+      '<input class="readonly-url" type="text" readonly value="cat ~/.dsh/enterprise_hub_setup_token" aria-label="获取 Setup Token 命令" style="margin: -10px 0 18px;">',
+      notices,
+      '<form class="setup-form" method="POST" action="/api/auth/setup/unlock">',
+      '<label class="field"><span>一次性启动口令（Setup Token）</span><input type="password" name="setupToken" required autocomplete="off" placeholder="粘贴终端日志或上述命令输出的 Setup Token"></label>',
+      '<button type="submit" class="authorize">验证并进入配置</button>',
+      '</form>'
+    ].join('');
+  } else {
+    cardMaxWidth = '540px';
+    pageTitle = `初次配置引导 · ${safeAppName}`;
+    footerText = '仅限本机 127.0.0.1 直连 · 凭据加密保存于 ~/.dsh/.credentials.yaml (0600)';
+    const feishuChecked = platform === 'feishu' ? ' checked' : '';
+    const larkChecked = platform !== 'feishu' ? ' checked' : '';
+    const credsHint = canSaveCredentials
+      ? ''
+      : '<div class="error">当前运行环境凭据服务不支持在线写入，请将 LARK_APP_ID 与 LARK_APP_SECRET 写入 ~/.dsh/.env 后刷新。</div>';
+    bodyContent = [
+      '<h1>初次启动配置引导</h1>',
+      '<p class="setup-sub">无需手改配置，先本机 10 秒体验或直接接入飞书 / Lark。</p>',
+      notices,
+      credsHint,
+      '<section class="setup-box trial-box">',
+      '<h2>快速体验：10 秒本机试玩（无需飞书应用）</h2>',
+      '<p class="trial-desc">立即以临时「本机体验管理员」进入工作台，直接体验预置的 6 个需求全生命周期技能包、9 个内置技能与管理后台；配置好飞书 / Lark 后体验会话将自动失效。</p>',
+      '<form method="POST" action="/api/auth/setup/trial">',
+      '<button type="submit" class="authorize">立即以本机体验管理员进入</button>',
+      '</form>',
+      '</section>',
+      '<section class="setup-box">',
+      '<h2>正式接入：配置飞书 / Lark 企业自建应用（免重启）</h2>',
+      '<ol class="steps">',
+      '<li>在开放平台创建<strong>企业自建应用</strong>并启用<strong>网页应用</strong>能力；</li>',
+      `<li>在「安全设置」添加重定向 URL：<input class="readonly-url" type="text" readonly value="${safeRedirectUri}" aria-label="OAuth 回调 URL"></li>`,
+      '<li>开通权限 <code>contact:user.email:readonly</code>（启用分部门管控加开 <code>contact:user.department:readonly</code>、<code>contact:department.base:readonly</code> 并设置通讯录可见范围），<strong>创建版本并发布上线</strong>；</li>',
+      '</ol>',
+      '<form class="setup-form" method="POST" action="/api/auth/setup/oauth">',
+      '<div class="field"><span>平台版本</span><div class="radios">',
+      `<label class="radio"><input type="radio" name="platform" value="feishu"${feishuChecked}> 飞书（国内版）</label>`,
+      `<label class="radio"><input type="radio" name="platform" value="lark"${larkChecked}> Lark（国际版）</label>`,
+      '</div></div>',
+      '<label class="field"><span>App ID</span><input type="text" name="appId" required autocomplete="off" placeholder="cli_xxxxxxxxxxxxxxxx"></label>',
+      '<label class="field"><span>App Secret</span><input type="password" name="appSecret" required autocomplete="off" placeholder="粘贴应用 App Secret"></label>',
+      `<button type="submit" class="secondary-btn"${canSaveCredentials ? '' : ' disabled'}>校验凭证并保存（免重启生效）</button>`,
+      '</form>',
+      '</section>'
+    ].join('');
+  }
+
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${pageTitle}</title><style>:root { color-scheme: light; font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; } * { box-sizing: border-box; } body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px 0; color: #1f2329; background: #f5f6f8; } main { width: min(94vw, ${cardMaxWidth}); padding: 32px 32px 28px; text-align: center; border: 1px solid #e5e7eb; border-radius: 20px; background: #fff; box-shadow: 0 12px 32px rgba(31,35,41,.08); } .brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 22px; color: #0c73ed; font-size: 24px; font-weight: 700; letter-spacing: .02em; } .logo { display: flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; } .logo svg { width: 100%; height: 100%; display: block; } .scan { width: 96px; height: 96px; margin: 0 auto 22px; display: grid; place-items: center; border: 1px solid #dbe4ff; border-radius: 20px; background: #f4f7ff; } .scan svg { width: 54px; height: 54px; color: #3370ff; } h1 { margin: 0 0 10px; color: #1f2329; font-size: 24px; line-height: 1.3; } h2 { margin: 0 0 10px; color: #1f2329; font-size: 15px; font-weight: 600; text-align: left; } p { margin: 0 auto 22px; color: #646a73; font-size: 14px; line-height: 1.65; } .setup-sub { margin-bottom: 16px; } code { padding: 1px 5px; border-radius: 4px; background: #f2f3f5; color: #1f2329; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; } .authorize { display: block; width: 100%; padding: 12px 18px; border: 0; color: white; font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; border-radius: 10px; background: #3370ff; box-shadow: 0 4px 12px rgba(51,112,255,.2); cursor: pointer; transition: background-color .15s ease,box-shadow .15s ease; } .authorize:hover:not(:disabled) { background: #285cc4; box-shadow: 0 6px 16px rgba(51,112,255,.24); } .authorize:disabled { opacity: .5; cursor: not-allowed; } .secondary-btn { display: block; width: 100%; padding: 10px 16px; border: 1px solid #d0d5dd; border-radius: 10px; background: #fff; color: #1f2329; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color .15s ease,border-color .15s ease; } .secondary-btn:hover { background: #f8fafc; border-color: #98a2b3; } .notice { margin: 0 0 16px; padding: 10px 12px; color: #237b4b; border: 1px solid #b7ebc6; border-radius: 10px; background: #f0fff4; font-size: 13px; text-align: left; } .error { margin: 0 0 16px; padding: 10px 12px; color: #d03050; border: 1px solid #ffd0d8; border-radius: 10px; background: #fff2f4; font-size: 13px; text-align: left; } .setup-box { text-align: left; padding: 16px; border: 1px solid #e5e7eb; border-radius: 14px; background: #fafbfc; margin-bottom: 14px; } .setup-box:last-of-type { margin-bottom: 0; } .trial-box { background: #f4f7ff; border-color: #dbe4ff; } .trial-desc { margin: 0 0 12px; font-size: 13px; color: #646a73; text-align: left; } .steps { margin: 0 0 14px; padding-left: 18px; color: #4e5969; font-size: 12.5px; line-height: 1.7; } .steps li { margin-bottom: 6px; } .readonly-url { display: block; width: 100%; margin-top: 4px; padding: 7px 10px; border: 1px solid #d0d5dd; border-radius: 8px; background: #fff; color: #1f2329; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; } .setup-form { display: grid; gap: 12px; text-align: left; } .field { display: grid; gap: 5px; font-size: 13px; color: #344054; font-weight: 500; } .field input[type="text"], .field input[type="password"] { width: 100%; padding: 9px 12px; border: 1px solid #d0d5dd; border-radius: 9px; background: #fff; color: #1f2329; font: inherit; font-size: 13.5px; } .field input:focus { outline: none; border-color: #3370ff; box-shadow: 0 0 0 3px rgba(51,112,255,.12); } .radios { display: flex; gap: 16px; flex-wrap: wrap; padding: 2px 0; } .radio { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; color: #1f2329; cursor: pointer; } footer { margin-top: 20px; color: #8f959e; font-size: 12px; }</style></head><body><main><div class="brand"><span class="logo">${branding.logoSvg}</span><span>${safeAppName}</span></div>${bodyContent}<footer>${footerText}</footer></main></body></html>`;
   res.writeHead(200, {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -350,8 +471,18 @@ function isLoopbackRequest(req: any): boolean {
 
 function hasForwardingHeaders(req: any): boolean {
   const headers = req.headers || {};
-  return ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'via', 'cf-connecting-ip']
-    .some((name) => headers[name] !== undefined);
+  return [
+    'forwarded',
+    'x-forwarded-for',
+    'x-forwarded-host',
+    'x-forwarded-proto',
+    'x-forwarded-ssl',
+    'x-real-ip',
+    'via',
+    'cf-connecting-ip',
+    'cf-visitor',
+    'true-client-ip'
+  ].some((name) => headers[name] !== undefined);
 }
 
 function isCrossSiteRequest(req: any): boolean {
@@ -421,11 +552,11 @@ function trustedMutationRequest(
   return false;
 }
 
-async function readJsonBody(req: any): Promise<any> {
+async function readJsonBody(req: any, maxBytes = 16 * 1024): Promise<any> {
   let body = '';
   for await (const chunk of req) {
     body += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
-    if (Buffer.byteLength(body, 'utf8') > 16 * 1024) throw new Error('request-body-too-large');
+    if (Buffer.byteLength(body, 'utf8') > maxBytes) throw new Error('request-body-too-large');
   }
   if (!body) return {};
   try {
@@ -433,6 +564,47 @@ async function readJsonBody(req: any): Promise<any> {
   } catch {
     throw new Error('invalid-json-body');
   }
+}
+
+async function readFormOrJsonBody(req: any, maxBytes = 8 * 1024): Promise<Record<string, any>> {
+  let body = '';
+  for await (const chunk of req) {
+    body += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+    if (Buffer.byteLength(body, 'utf8') > maxBytes) throw new Error('request-body-too-large');
+  }
+  if (!body) return {};
+  const contentType = String(req?.headers?.['content-type'] || '').toLowerCase();
+  if (contentType.includes('application/json')) {
+    try {
+      const parsed = JSON.parse(body);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      throw new Error('invalid-json-body');
+    }
+  }
+  return Object.fromEntries(new URLSearchParams(body));
+}
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+function setupTokenCookie(token: string, secure: boolean, clear = false): string {
+  return [
+    `${SETUP_TOKEN_COOKIE_NAME}=${clear ? '' : encodeURIComponent(token)}`,
+    'Path=/api/auth',
+    'HttpOnly',
+    'SameSite=Strict',
+    clear ? 'Max-Age=0' : 'Max-Age=1800',
+    secure ? 'Secure' : ''
+  ].filter(Boolean).join('; ');
+}
+
+function isDirectLoopback(req: any): boolean {
+  return isLoopbackRequest(req) && !hasForwardingHeaders(req);
 }
 
 function stateCookie(state: string, secure: boolean): string {
@@ -514,7 +686,10 @@ export function registerAuthRoutes(
     apiTokenStore,
     extraCredentials = new Map<string, ExtraCredentialRouteBinding>(),
     whitelistStore,
-    restartPreflight
+    managedConfig,
+    restartPreflight,
+    setupToken,
+    onSetupOAuthSaved
   } = options;
 
   const branding = options.branding || resolveBrandingConfig();
@@ -537,7 +712,7 @@ export function registerAuthRoutes(
   });
 
   const configuredBase = normalizePublicBaseUrl(publicBaseUrl);
-  const platformName = oauthService.config.platformDisplayName;
+  const getPlatformName = () => oauthService.config.platformDisplayName;
   const disposers: Array<() => void> = [];
   const cleanup = () => {
     while (disposers.length > 0) {
@@ -548,8 +723,20 @@ export function registerAuthRoutes(
     const dispose = webServer.register({ kind: 'exact', path, auth: 'anonymous', handler });
     if (typeof dispose === 'function') disposers.push(dispose);
   };
-  const checkAuth = (req: any, res: any, methods: string[], withOk = false) =>
-    checkAuthAndMethod(req, res, methods, withOk, configuredBase);
+  const revokeSetupTrialSessions = () => {
+    sessionManager.deleteSessionsByPrincipal(LOCAL_SETUP_TRIAL_PRINCIPAL);
+    revokePrincipalConnections(LOCAL_SETUP_TRIAL_PRINCIPAL);
+  };
+  const checkAuth = async (req: any, res: any, methods: string[], withOk = false) => {
+    const auth = checkAuthAndMethod(req, res, methods, withOk, configuredBase);
+    if (!auth) return null;
+    if (auth.principal.key === LOCAL_SETUP_TRIAL_PRINCIPAL && (!setupToken || await oauthService.isConfigured())) {
+      revokeSetupTrialSessions();
+      sendJson(res, 401, withOk ? { ok: false, error: 'authentication-required' } : { error: 'authentication-required' });
+      return null;
+    }
+    return auth;
+  };
 
   const isPackAllowedForPrincipal = (principal: LarkPrincipal, packId: string): boolean => {
     if (workspacePolicy?.isAdministrator(principal)) return true;
@@ -571,21 +758,52 @@ export function registerAuthRoutes(
         const loginUrl = new URL(req.url || '/', origin);
         const requestedMockUser = loginUrl.searchParams.get('mock');
         const startRealAuthorization = loginUrl.searchParams.get('start') === '1';
+        const configured = await oauthService.isConfigured();
+        const directLoopback = isDirectLoopback(req);
+        const querySetupToken = loginUrl.searchParams.get('setupToken');
+        if (!configured && setupToken && querySetupToken !== null && directLoopback) {
+          if (timingSafeStringEqual(querySetupToken.trim(), setupToken)) {
+            res.writeHead(302, {
+              'Set-Cookie': setupTokenCookie(setupToken, secure),
+              Location: '/api/auth/lark/login',
+              'Cache-Control': 'no-store'
+            });
+            res.end();
+            return;
+          }
+          res.writeHead(302, {
+            Location: '/api/auth/lark/login?setupError=invalid_token',
+            'Cache-Control': 'no-store'
+          });
+          res.end();
+          return;
+        }
         if (requestedMockUser === null && !startRealAuthorization) {
-          return sendLoginPage(
-            res,
-            await oauthService.isConfigured(),
-            oauthService.isMockAuthEnabled() && isLoopbackRequest(req) && !hasForwardingHeaders(req),
-            loginUrl.searchParams.get('loggedOut') === '1',
+          const mockEnabled = oauthService.isMockAuthEnabled() && directLoopback;
+          const cookieSetupToken = cookieValue(req, SETUP_TOKEN_COOKIE_NAME) || '';
+          const setupUnlocked = Boolean(setupToken && timingSafeStringEqual(cookieSetupToken, setupToken));
+          const setupMode = configured || mockEnabled || !setupToken || !directLoopback
+            ? 'none'
+            : (setupUnlocked ? 'unlocked' : 'locked');
+          return sendLoginPage(res, {
+            configured,
+            mockEnabled,
+            loggedOut: loginUrl.searchParams.get('loggedOut') === '1',
             branding,
-            platformName
-          );
+            platform: oauthService.config.platform,
+            platformName: getPlatformName(),
+            redirectUri,
+            setupMode,
+            setupSaved: loginUrl.searchParams.get('setupSaved') === '1',
+            setupError: loginUrl.searchParams.get('setupError') || '',
+            canSaveCredentials: typeof credentials?.set === 'function'
+          });
         }
         const mockFlow = oauthService.isMockAuthEnabled() && requestedMockUser !== null;
         if (requestedMockUser !== null && !mockFlow) {
           return sendPlain(res, 401, 'Mock authentication is disabled');
         }
-        if (mockFlow && (!isLoopbackRequest(req) || hasForwardingHeaders(req) || isCrossSiteRequest(req))) {
+        if (mockFlow && (!directLoopback || isCrossSiteRequest(req))) {
           return sendPlain(res, 401, 'Mock authentication is only available from loopback');
         }
         const mockUser = mockFlow ? (requestedMockUser || 'developer') : undefined;
@@ -599,12 +817,143 @@ export function registerAuthRoutes(
           status: 500,
           code: 50001,
           title: '登录发起失败',
-          message: `无法发起 ${platformName} 授权登录，请稍后重试或联系 ${branding.supportContact}。`,
+          message: `无法发起 ${getPlatformName()} 授权登录，请稍后重试或联系 ${branding.supportContact}。`,
           badge: '500 INTERNAL ERROR',
           badgeColor: 'red',
           iconType: 'alert'
         }, branding);
       }
+    });
+
+    const respondSetupError = (res: any, acceptsJson: boolean, status: number, code: string, queryCode: string) => {
+      if (acceptsJson) {
+        sendJson(res, status, { ok: false, error: code, message: SETUP_ERROR_MESSAGES[queryCode] || code });
+        return;
+      }
+      res.writeHead(302, { Location: `/api/auth/lark/login?setupError=${encodeURIComponent(queryCode)}`, 'Cache-Control': 'no-store' });
+      res.end();
+    };
+
+    const checkSetupPostGate = async (
+      req: any,
+      res: any,
+      allowCookieToken: boolean
+    ): Promise<{ secure: boolean; acceptsJson: boolean; body: Record<string, any> } | null> => {
+      const acceptsJson = String(req?.headers?.accept || '').includes('application/json');
+      if (String(req.method || 'GET').toUpperCase() !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'method-not-allowed' }, { Allow: 'POST' });
+        return null;
+      }
+      if (!setupToken) {
+        sendJson(res, 403, { ok: false, error: 'setup-disabled' });
+        return null;
+      }
+      if (await oauthService.isConfigured()) {
+        revokeSetupTrialSessions();
+        sendJson(res, 403, { ok: false, error: 'oauth-already-configured' });
+        return null;
+      }
+      if (!isDirectLoopback(req)) {
+        sendJson(res, 403, { ok: false, error: 'setup-loopback-only' });
+        return null;
+      }
+      if (!trustedMutationRequest(req, null)) {
+        sendJson(res, 403, { ok: false, error: 'cross-site-request-rejected' });
+        return null;
+      }
+      let body: Record<string, any>;
+      try {
+        body = await readFormOrJsonBody(req);
+      } catch (error: any) {
+        sendJson(res, error?.message === 'request-body-too-large' ? 413 : 400, { ok: false, error: error?.message || 'invalid-body' });
+        return null;
+      }
+      const bodyToken = typeof body.setupToken === 'string' ? body.setupToken.trim() : '';
+      const cookieMatched = allowCookieToken && timingSafeStringEqual(cookieValue(req, SETUP_TOKEN_COOKIE_NAME) || '', setupToken);
+      if (!cookieMatched && !timingSafeStringEqual(bodyToken, setupToken)) {
+        respondSetupError(res, acceptsJson, 403, 'invalid-setup-token', 'invalid_token');
+        return null;
+      }
+      return { secure: getRawRequestOrigin(req).secure, acceptsJson, body };
+    };
+
+    exact('/api/auth/setup/unlock', async (req: any, res: any) => {
+      const gate = await checkSetupPostGate(req, res, false);
+      if (!gate) return;
+      const cookie = setupTokenCookie(setupToken!, gate.secure);
+      if (gate.acceptsJson) {
+        return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie });
+      }
+      res.writeHead(302, { 'Set-Cookie': cookie, Location: '/api/auth/lark/login', 'Cache-Control': 'no-store' });
+      res.end();
+    });
+
+    exact('/api/auth/setup/oauth', async (req: any, res: any) => {
+      const gate = await checkSetupPostGate(req, res, true);
+      if (!gate) return;
+      const { body } = gate;
+      const rawPlatform = typeof body.platform === 'string' ? body.platform.trim().toLowerCase() : '';
+      const platform: OAuthPlatform = rawPlatform === 'feishu' || rawPlatform === 'lark' ? rawPlatform : oauthService.config.platform;
+      const appId = typeof body.appId === 'string' ? body.appId.trim() : '';
+      const appSecret = typeof body.appSecret === 'string' ? body.appSecret.trim() : '';
+      if (!appId || !appSecret) {
+        return respondSetupError(res, gate.acceptsJson, 400, 'missing-fields', 'missing_fields');
+      }
+      if (!isValidAsciiCredentialFormat(appId) || !isValidAsciiCredentialFormat(appSecret) || appId.length < 4 || appSecret.length < 4 || appId.length > 256 || appSecret.length > 256) {
+        return respondSetupError(res, gate.acceptsJson, 400, 'invalid-format', 'invalid_format');
+      }
+      if (typeof credentials?.set !== 'function') {
+        return respondSetupError(res, gate.acceptsJson, 503, 'credentials-readonly', 'credentials_readonly');
+      }
+      const verified = await oauthService.verifyAppCredentials(platform, appId, appSecret);
+      if (!verified.ok) {
+        const isNetwork = verified.reason === 'network_error';
+        return respondSetupError(
+          res,
+          gate.acceptsJson,
+          isNetwork ? 502 : 400,
+          isNetwork ? 'verify-network-error' : 'invalid-credentials',
+          isNetwork ? 'verify_network_error' : 'invalid_credentials'
+        );
+      }
+      try {
+        await credentials.set(LARK_APP_ID_REF, appId);
+        await credentials.set(LARK_APP_SECRET_REF, appSecret);
+        oauthService.setPlatform(platform);
+        await onSetupOAuthSaved?.(platform);
+        await oauthService.isConfigured();
+        revokeSetupTrialSessions();
+      } catch (error: any) {
+        logger?.warn?.(`[dsh-enterprise-hub] Setup OAuth save failed: ${error?.message || String(error)}`);
+        return respondSetupError(res, gate.acceptsJson, 500, 'save-failed', 'save_failed');
+      }
+      const clearSetupCookie = setupTokenCookie('', gate.secure, true);
+      if (gate.acceptsJson) {
+        return sendJson(res, 200, { ok: true, platform }, { 'Set-Cookie': clearSetupCookie });
+      }
+      res.writeHead(302, {
+        'Set-Cookie': clearSetupCookie,
+        Location: '/api/auth/lark/login?setupSaved=1',
+        'Cache-Control': 'no-store'
+      });
+      res.end();
+    });
+
+    exact('/api/auth/setup/trial', async (req: any, res: any) => {
+      const gate = await checkSetupPostGate(req, res, true);
+      if (!gate) return;
+      await workspacePolicy?.ensureInitialWorkspace({ key: LOCAL_SETUP_TRIAL_PRINCIPAL, user: LOCAL_SETUP_TRIAL_USER });
+      const session = sessionManager.createSession(LOCAL_SETUP_TRIAL_USER);
+      const sessionCookie = [
+        `${LARK_SESSION_COOKIE_NAME}=${encodeURIComponent(session.token)}`,
+        'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=43200', gate.secure ? 'Secure' : ''
+      ].filter(Boolean).join('; ');
+      logger?.info?.(`[dsh-enterprise-hub] Local setup trial session started (${LOCAL_SETUP_TRIAL_PRINCIPAL})`);
+      if (gate.acceptsJson) {
+        return sendJson(res, 200, { ok: true, principal: LOCAL_SETUP_TRIAL_PRINCIPAL }, { 'Set-Cookie': sessionCookie });
+      }
+      res.writeHead(302, { 'Set-Cookie': sessionCookie, Location: '/', 'Cache-Control': 'no-store' });
+      res.end();
     });
 
     exact('/api/auth/lark/callback', async (req: any, res: any) => {
@@ -625,7 +974,7 @@ export function registerAuthRoutes(
             return sendPlain(res, 400, 'Invalid Mock Lark user');
           }
         }
-        if (isMock && (!oauthService.isMockAuthEnabled() || !isLoopbackRequest(req) || hasForwardingHeaders(req) || isCrossSiteRequest(req))) {
+        if (isMock && (!oauthService.isMockAuthEnabled() || !isDirectLoopback(req) || isCrossSiteRequest(req))) {
           return sendPlain(res, 401, 'Mock Lark authentication is only available from loopback');
         }
         const queryState = url.searchParams.get('state');
@@ -648,9 +997,9 @@ export function registerAuthRoutes(
             return sendAuthErrorPage(req, res, {
               status: 503,
               code: 50301,
-              title: `${platformName} API 请求繁忙`,
-              message: `${platformName} API 请求繁忙，请稍后刷新重试，或联系 ${branding.supportContact} 处理。`,
-              subHint: `未能成功同步您的${platformName}部门信息，请稍候再试。`,
+              title: `${getPlatformName()} API 请求繁忙`,
+              message: `${getPlatformName()} API 请求繁忙，请稍后刷新重试，或联系 ${branding.supportContact} 处理。`,
+              subHint: `未能成功同步您的${getPlatformName()}部门信息，请稍候再试。`,
               badge: '503 SERVICE UNAVAILABLE',
               badgeColor: 'orange',
               iconType: 'busy'
@@ -712,8 +1061,8 @@ export function registerAuthRoutes(
           return sendAuthErrorPage(req, res, {
             status: 503,
             code: 50301,
-            title: `${platformName} API 请求繁忙`,
-            message: `${platformName} API 请求繁忙，请稍后刷新重试，或联系 ${branding.supportContact} 处理。`,
+            title: `${getPlatformName()} API 请求繁忙`,
+            message: `${getPlatformName()} API 请求繁忙，请稍后刷新重试，或联系 ${branding.supportContact} 处理。`,
             badge: '503 RATE LIMITED',
             badgeColor: 'orange',
             iconType: 'busy'
@@ -724,8 +1073,8 @@ export function registerAuthRoutes(
           return sendAuthErrorPage(req, res, {
             status: 401,
             code: 40101,
-            title: `${platformName} 授权失效`,
-            message: `${platformName} 授权失效（授权码已被使用），请勿重复刷新，请重新点击登录。`,
+            title: `${getPlatformName()} 授权失效`,
+            message: `${getPlatformName()} 授权失效（授权码已被使用），请勿重复刷新，请重新点击登录。`,
             badge: '401 UNAUTHORIZED',
             badgeColor: 'orange',
             iconType: 'alert'
@@ -736,7 +1085,7 @@ export function registerAuthRoutes(
           status: 401,
           code: 40100,
           title: '认证失败',
-          message: `${platformName} 身份认证失败，请重新尝试登录或联系 ${branding.supportContact}。`,
+          message: `${getPlatformName()} 身份认证失败，请重新尝试登录或联系 ${branding.supportContact}。`,
           subHint: message.length < 120 ? message : undefined,
           badge: '401 AUTH FAILED',
           badgeColor: 'red',
@@ -746,9 +1095,19 @@ export function registerAuthRoutes(
     });
 
     exact('/api/auth/me', async (req: any, res: any) => {
-      const user = sessionManager.getCurrentUserFromReq(req);
-      const principal = user ? { key: principalKey(user), user } : undefined;
-      if (principal && user) whitelistStore?.syncUser(principal.key, user);
+      let user = sessionManager.getCurrentUserFromReq(req);
+      let principal = user ? { key: principalKey(user), user } : undefined;
+      let setupTrialMode = false;
+      if (principal?.key === LOCAL_SETUP_TRIAL_PRINCIPAL) {
+        if (!setupToken || await oauthService.isConfigured()) {
+          revokeSetupTrialSessions();
+          user = null;
+          principal = undefined;
+        } else {
+          setupTrialMode = true;
+        }
+      }
+      if (principal && user && !setupTrialMode) whitelistStore?.syncUser(principal.key, user);
       const administrator = workspacePolicy?.isAdministrator(principal) === true;
       const resolvedAccess = principal && accessPolicy ? accessPolicy.resolve(principal) : undefined;
       const baseSkillPacks = resolvedAccess?.skillPacks || [];
@@ -785,8 +1144,21 @@ export function registerAuthRoutes(
           : { ref: binding.config.ref, configured: false };
       }
 
+      const dynamicUiConfig: ClientUiConfig = {
+        ...uiConfig,
+        oauth: {
+          platform: oauthService.config.platform,
+          platformDisplayName: oauthService.config.platformDisplayName
+        },
+        skillPackCatalog: accessPolicy ? accessPolicy.getSkillPackCatalog() : uiConfig.skillPackCatalog,
+        workflows: managedConfig
+          ? managedConfig.getWorkflowsForPrincipal(principal, administrator)
+          : uiConfig.workflows
+      };
+
       sendJson(res, 200, {
         authenticated: Boolean(user),
+        setupTrialMode,
         user: user ? {
           ...user,
           displayDepartment: displayDepartment || user.department
@@ -813,12 +1185,12 @@ export function registerAuthRoutes(
           ? credentialStore.status(principalKey(user))
           : { ref: primaryCredential.ref || DEFAULT_USER_API_KEY_REF, configured: false },
         extraCredentials: extraCredentialStatuses,
-        uiConfig
+        uiConfig: dynamicUiConfig
       });
     });
 
     exact('/api/auth/workspace-upload', async (req: any, res: any) => {
-      const auth = checkAuth(req, res, ['PUT']);
+      const auth = await checkAuth(req, res, ['PUT']);
       if (!auth) return;
       if (!workspacePolicy) return sendJson(res, 503, { error: 'workspace-policy-unavailable' });
       const rawLength = req.headers?.['content-length'];
@@ -841,7 +1213,7 @@ export function registerAuthRoutes(
     });
 
     exact('/api/auth/independent-workspace-directory', async (req: any, res: any) => {
-      const auth = checkAuth(req, res, ['POST']);
+      const auth = await checkAuth(req, res, ['POST']);
       if (!auth) return;
       if (!workspacePolicy) return sendJson(res, 503, { error: 'workspace-policy-unavailable' });
       try {
@@ -863,7 +1235,7 @@ export function registerAuthRoutes(
     });
 
     const handleSkillPack = async (req: any, res: any) => {
-      const auth = checkAuth(req, res, ['GET', 'POST']);
+      const auth = await checkAuth(req, res, ['GET', 'POST']);
       if (!auth) return;
       if (!workspacePolicy || !skillPackStore) return sendJson(res, 503, { error: 'skill-pack-unavailable' });
       const method = String(req.method || 'GET').toUpperCase();
@@ -927,7 +1299,7 @@ export function registerAuthRoutes(
     exact('/api/auth/skill-pack', handleSkillPack);
 
     exact('/api/auth/whitelist', async (req: any, res: any) => {
-      const auth = checkAuth(req, res, ['GET', 'POST', 'DELETE'], true);
+      const auth = await checkAuth(req, res, ['GET', 'POST', 'DELETE'], true);
       if (!auth) return;
       if (workspacePolicy?.isAdministrator(auth.principal) !== true) {
         return sendJson(res, 403, { ok: false, error: 'administrator-required', message: '仅管理员可管理白名单' });
@@ -977,7 +1349,7 @@ export function registerAuthRoutes(
           const status = code === 'duplicate-whitelist-entry' ? 409 : code === 'invalid-identifier' ? 400 : 500;
           const messageMap: Record<string, string> = {
             'duplicate-whitelist-entry': '该用户已在白名单中',
-            'invalid-identifier': `请输入有效的邮箱、${platformName} open_id（ou_xxx）或 tenantKey:openId`
+            'invalid-identifier': `请输入有效的邮箱、${getPlatformName()} open_id（ou_xxx）或 tenantKey:openId`
           };
           return sendJson(res, status, { ok: false, error: code, message: messageMap[code] || '添加白名单失败' });
         }
@@ -997,6 +1369,70 @@ export function registerAuthRoutes(
       return sendJson(res, 200, { ok: true, feature, removed });
     });
 
+    exact('/api/auth/admin/managed-config', async (req: any, res: any) => {
+      const auth = await checkAuth(req, res, ['GET', 'PUT'], true);
+      if (!auth) return;
+      if (workspacePolicy?.isAdministrator(auth.principal) !== true) {
+        return sendJson(res, 403, { ok: false, error: 'administrator-required', message: '仅管理员可管理技能包与工作流配置' });
+      }
+      if (!managedConfig) {
+        return sendJson(res, 503, { ok: false, error: 'managed-config-unavailable', message: '运行时配置管理暂不可用' });
+      }
+      const method = String(req.method || 'GET').toUpperCase();
+      if (method === 'GET') {
+        return sendJson(res, 200, { ok: true, ...managedConfig.getSnapshot() });
+      }
+      let body: any;
+      try {
+        body = await readJsonBody(req, 512 * 1024);
+      } catch (error: any) {
+        const isTooLarge = error?.message === 'request-body-too-large';
+        const code = isTooLarge ? 'request-body-too-large' : 'invalid-json-body';
+        return sendJson(res, isTooLarge ? 413 : 400, {
+          ok: false,
+          error: code,
+          message: isTooLarge ? '配置体积超过限制（最大 512KB）' : '请求格式不正确'
+        });
+      }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return sendJson(res, 400, { ok: false, error: 'invalid-managed-config', message: '请求体必须为 JSON 对象' });
+      }
+      try {
+        const snapshot = managedConfig.update(body, auth.principal.key);
+        logger?.info?.(`[dsh-enterprise-hub] Managed config updated by ${auth.principal.key}`);
+        return sendJson(res, 200, { ok: true, ...snapshot });
+      } catch (error: any) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: 'invalid-managed-config',
+          message: error instanceof Error ? error.message : '保存配置失败'
+        });
+      }
+    });
+
+    exact('/api/auth/admin/managed-config/reset', async (req: any, res: any) => {
+      const auth = await checkAuth(req, res, ['POST'], true);
+      if (!auth) return;
+      if (workspacePolicy?.isAdministrator(auth.principal) !== true) {
+        return sendJson(res, 403, { ok: false, error: 'administrator-required', message: '仅管理员可重置技能包与工作流配置' });
+      }
+      if (!managedConfig) {
+        return sendJson(res, 503, { ok: false, error: 'managed-config-unavailable', message: '运行时配置管理暂不可用' });
+      }
+      let body: any = {};
+      try {
+        body = await readJsonBody(req);
+      } catch (error: any) {
+        const code = error?.message === 'request-body-too-large' ? 'request-body-too-large' : 'invalid-json-body';
+        return sendJson(res, code === 'request-body-too-large' ? 413 : 400, { ok: false, error: code, message: '请求格式不正确' });
+      }
+      const rawScope = typeof body?.scope === 'string' ? body.scope.trim() : 'all';
+      const scope: ManagedConfigResetScope = rawScope === 'skillPacks' || rawScope === 'workflows' ? rawScope : 'all';
+      const snapshot = managedConfig.reset(scope);
+      logger?.info?.(`[dsh-enterprise-hub] Managed config reset (${scope}) by ${auth.principal.key}`);
+      return sendJson(res, 200, { ok: true, scope, ...snapshot });
+    });
+
     const handleCredentialMutation = async (
       req: any,
       res: any,
@@ -1011,7 +1447,7 @@ export function registerAuthRoutes(
         onDelete: (key: string) => void;
       }
     ) => {
-      const auth = checkAuth(req, res, ['GET', 'PUT', 'DELETE']);
+      const auth = await checkAuth(req, res, ['GET', 'PUT', 'DELETE']);
       if (!auth) return;
       if (!store) return sendJson(res, 503, { error: 'credential-store-unavailable' });
       const method = String(req.method || 'GET').toUpperCase();
@@ -1079,7 +1515,7 @@ export function registerAuthRoutes(
       const id = requestUrl.searchParams.get('id')?.trim() || '';
       const binding = id ? extraCredentials.get(id) : undefined;
       if (!binding) {
-        const auth = checkAuth(req, res, ['GET', 'PUT', 'DELETE']);
+        const auth = await checkAuth(req, res, ['GET', 'PUT', 'DELETE']);
         if (!auth) return;
         return sendJson(res, 404, { error: 'extra-credential-not-found', message: '未找到对应的扩展凭据配置' });
       }
@@ -1102,8 +1538,15 @@ export function registerAuthRoutes(
     });
 
     exact('/api/auth/api-tokens', async (req: any, res: any) => {
-      const auth = checkAuth(req, res, ['GET', 'POST', 'DELETE'], true);
+      const auth = await checkAuth(req, res, ['GET', 'POST', 'DELETE'], true);
       if (!auth) return;
+      if (auth.principal.key === LOCAL_SETUP_TRIAL_PRINCIPAL) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: 'setup-trial-forbidden',
+          message: '本机体验模式不支持管理个人 API 令牌，请先完成飞书 / Lark 授权配置'
+        });
+      }
       if (!apiTokenStore) return sendJson(res, 503, { ok: false, error: 'api-token-store-unavailable' });
       const method = String(req.method || 'GET').toUpperCase();
       const key = auth.principal.key;
@@ -1191,7 +1634,7 @@ export function registerAuthRoutes(
 
     let restartInFlight = false;
     exact(SHUTDOWN_API_PATH, async (req: any, res: any) => {
-      const auth = checkAuth(req, res, ['POST'], true);
+      const auth = await checkAuth(req, res, ['POST'], true);
       if (!auth) return;
       if (workspacePolicy?.isAdministrator(auth.principal) !== true) {
         return sendJson(res, 403, { ok: false, error: 'forbidden', message: 'Administrator privilege required' });
@@ -1220,7 +1663,7 @@ export function registerAuthRoutes(
 
     if (billingQuota.enabled) {
       exact(API_QUOTA_PATH, async (req: any, res: any) => {
-        const auth = checkAuth(req, res, ['GET'], true);
+        const auth = await checkAuth(req, res, ['GET'], true);
         if (!auth) return;
         const principal = auth.principal.key;
         const quotaState = quotaStateByPrincipal.get(principal) || { cachedQuota: null, cooldownUntil: 0 };

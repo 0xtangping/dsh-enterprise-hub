@@ -25,12 +25,16 @@ export function isSkillPack(value: unknown, allowedPacks?: ReadonlySet<string>):
  * Stores per-session skill pack selections with optional pack ID allowlist validation.
  */
 export class SkillPackStore extends KeyValueJsonStore<SkillPackRecord> {
-  private readonly allowedPacks?: ReadonlySet<string>;
+  private readonly allowedPacks?: ReadonlySet<string> | (() => ReadonlySet<string>);
 
-  public constructor(storagePath: string, allowedPacks?: ReadonlySet<string>) {
+  public constructor(storagePath: string, allowedPacks?: ReadonlySet<string> | (() => ReadonlySet<string>)) {
     super(storagePath, false);
     this.allowedPacks = allowedPacks;
     this.load();
+  }
+
+  private resolveAllowedPacks(): ReadonlySet<string> | undefined {
+    return typeof this.allowedPacks === 'function' ? this.allowedPacks() : this.allowedPacks;
   }
 
   public get(sessionId: string): SkillPackRecord | undefined {
@@ -39,7 +43,7 @@ export class SkillPackStore extends KeyValueJsonStore<SkillPackRecord> {
   }
 
   public bind(sessionId: string, principal: string, pack: SkillPack): SkillPackRecord {
-    if (!sessionId || !principal || !isSkillPack(pack, this.allowedPacks)) throw new Error('invalid-skill-pack');
+    if (!sessionId || !principal || !isSkillPack(pack, this.resolveAllowedPacks())) throw new Error('invalid-skill-pack');
     const existing = super.get(sessionId);
     if (existing?.principal !== undefined && existing.principal !== principal) throw new Error('skill-pack-forbidden');
     if (existing?.pack === pack) return { ...existing, mode: existing.pack };

@@ -22,7 +22,7 @@
 
 原版 DSH 面向个人开发者（无组织登录、所有人共享宿主机目录和全局 API Key）。但在真实企业落地 AI 时，最大的障碍从来不是“有没有接入模型”，而是**信息与能力的多重不对齐**：
 
-- **上下文不对齐，信息流转变慢**：每个人掌握的业务与代码上下文各不相同；一个故障报出来，前端转后端、后端转交易，大量时间消耗在反复还原和对齐上下文。
+- **上下文不对齐，信息流转变慢**：每个人掌握的业务与代码上下文各不相同；一个故障报出来，前端转后端、后端转运营，大量时间消耗在反复还原和对齐上下文。
 - **Skill 未统一沉淀，交付水平参差**：个人提示词与 Skill 散落在各自电脑里，缺乏团队级沉淀，同一个需求由不同人来做，实现质量差异极大。
 - **模型与 Harness 不一致，AI 能力参差**：每个人使用的模型、Harness 与工具链各不相同，导致 AI 的输出基线与能力边界难以统一。
 - **跨部门各自为战，差异被成倍放大**：当范围扩展到**研发、产品、测试、运营**等部门，大家各用各的 AI，认知断层和口径冲突会被进一步放大。
@@ -52,6 +52,7 @@
 - **个人凭据加密隔离（AES-256-GCM）**：
   - 支持主模型网关个人 API Key 绑定与可选首次登录强制门禁；
   - 支持任意多个 `extraCredentials`（第三方数据分析/内部 CLI 凭据），自动写入容器内无密钥配置模板、保存前在线探针校验、子进程按租户隔离注入。
+- **管理后台免重启热治理（`v0.3`）**：管理员在 **「个人设置 → 技能包管理 / 工作流管理」** 中可直接可视化维护技能包定义、勾选绑定宿主机或插件内置 Skills、配置按组织多层级部门自底向上继承的权限矩阵、编辑工作流并实时同步至 `/.well-known/skills`；改动落盘至独立运行时覆写层（零破坏 GitOps YAML），并支持一键导出 YAML 与恢复默认。
 - **按需开启的企业扩展（默认关闭，随用随开）**：
   - **模型目录与额度**（`providerDirectory` / `billingQuota`）：模型置顶/隐藏、按用户 Key 动态拉取 `/v1/models` 过滤及推荐角标、兼容 NewAPI / OneAPI 剩余额度展示；
   - **受控 MCP 治理**（`gatedMcp`）：白名单管控 Streamable HTTP MCP 服务及工具级实时拦截，管理员可在页面实时增删白名单；
@@ -61,14 +62,15 @@
 
 ## 🚀 快速上手
 
-### 前置条件
+### 按需依赖一览（先体验，再按需叠加）
 
-- Node.js `>= 22.0.0`
-- 已安装并初始化 DeepSeek Harness（`@deepseek-ai/dsh`）
-- 飞书或 Lark 开放平台企业自建应用（获取 `LARK_APP_ID`、`LARK_APP_SECRET`）
-- Docker（启用 `tenantDockerRuntime` 沙箱隔离时需要）
+| 使用场景 | 必需环境 | 暂不需要 |
+| :--- | :--- | :--- |
+| **本机 1 分钟尝鲜** | 仅 Node.js `>= 22` + `@deepseek-ai/dsh` | ❌ 飞书应用 ❌ Docker ❌ 手写 YAML |
+| **接入飞书 / Lark 轻量自用或小团队** | + 飞书 / Lark 企业自建应用 | ❌ Docker（关闭沙箱或用管理员身份即可） |
+| **企业全功能生产服务器** | + Docker 沙箱 + Nginx HTTPS | ❌ 外部数据库 / Redis |
 
-### 1. 安装插件
+### 1. 安装插件（随时可 1 条命令无痛卸载还原原版 DSH）
 
 - **命令行安装（推荐，`dsh web`）**：
 
@@ -77,9 +79,10 @@ dsh plugin --profile web add dsh-enterprise-hub
 ```
 
 - **图形界面安装**：打开 DSH Web 的 **插件 → 添加插件**，搜索 `dsh-enterprise-hub` 点击安装并启用。
+- **无痛回退 / 卸载**：如需随时恢复原版 DSH，执行 `dsh plugin --profile web remove dsh-enterprise-hub` 并重启 `dsh web` 即可，不会破坏原有对话与配置。
 
 <details>
-<summary>从源码构建与沙箱镜像准备（可选）</summary>
+<summary>从源码构建与沙箱镜像准备（仅启用 Docker 沙箱时需要）</summary>
 
 ```bash
 git clone https://github.com/0xtangping/dsh-enterprise-hub.git
@@ -106,13 +109,36 @@ RUN apk add --no-cache py3-pip && \
 
 </details>
 
-### 2. 配置飞书 / Lark 自建应用
+### 2. 动线 A：个人本机 1 分钟体验（零配置、免飞书、免 Docker）
 
-1. 在飞书或 Lark 开放平台配置网页重定向 URL：`https://<your-domain>/api/auth/lark/callback`（本机开发为 `http://127.0.0.1:3080/api/auth/lark/callback`）。
-2. 如需启用部门准入与分部门策略，开通通讯录权限：`contact:user.department:readonly`、`contact:department.base:readonly`。
-3. 在 DSH 凭据库中配置 `LARK_APP_ID` 与 `LARK_APP_SECRET`。
+装完插件直接重启 `dsh web`。未配置飞书 / Lark 凭据时，启动终端会自动打印带一次性本机口令的 **`setup (首次配置引导)`** 链接（仅限本机 `127.0.0.1` 直连，外网/反代自动拒绝）：
 
-### 3. 配置插件并重启
+1. 直接点击终端打印的引导链接；若从图形界面或后台启动看不到终端，可在本机终端执行 `cat ~/.dsh/enterprise_hub_setup_token` 获取一次性口令，粘贴到引导页解锁。
+2. 点击 **「以本机体验管理员先逛逛」**，立即进入主工作台：
+   - 对话栏已默认预置 **6 个需求全生命周期技能包**（业务调研 / 需求初稿 / 需求预审 / 测试用例 / 上线预审 / 故障分析），直接绑定插件内置的 9 个脱敏技能，开箱就能提问；
+   - 点击左下角头像进入 **「个人设置 → 技能包管理 / 工作流管理」**，可直接体验可视化编辑、勾选内置技能与多层级部门权限矩阵；
+   - 无需绑定额外个人 API Key，也无需安装 Docker，复用宿主已有模型即可体验；待后续配好飞书 / Lark OAuth 后，体验会话会自动失效。
+
+### 3. 动线 B：接入飞书 / Lark（轻量自用 / 小团队）
+
+按以下 4 步在 [飞书开放平台](https://open.feishu.cn/app)（国内版）或 [Lark Developer Console](https://open.larksuite.com/app)（国际版）创建应用：
+
+1. **创建应用**：新建 **企业自建应用**，在「凭证与基础信息」获取 `App ID` 与 `App Secret`。
+2. **启用网页应用**：在「添加应用能力」中开启 **网页应用**。
+3. **配置回调地址**：在「安全设置 → 重定向 URL」添加 `https://<your-domain>/api/auth/lark/callback`（本机开发为 `http://127.0.0.1:3080/api/auth/lark/callback`）。
+4. **按需开通权限并发布版本**：在「权限管理」开通邮箱 / 通讯录权限（完整权限对照表与常见排查见下方 [常见问题 · 飞书 / Lark 权限清单](#-常见问题)），最后在「版本管理与发布」中**创建版本并发布上线**（未发布版本会导致授权失败）。
+
+**填入凭据并升级为管理员（免翻日志）**：
+- **写入凭据（3 选 1，优先级从高到低）**：
+  1. 在首次引导页选择 **飞书（国内版）** 或 **Lark（国际版）**，直接粘贴 `App ID` / `App Secret` 保存（自动以 `0600` 权限写入 `~/.dsh/.credentials.yaml` 并**免重启热生效**）；
+  2. 或写入 `~/.dsh/.env`（追加 `LARK_APP_ID=...` 与 `LARK_APP_SECRET=...`）或通过进程环境变量 / `systemd` `EnvironmentFile` 注入；
+  3. 或手动维护 `~/.dsh/.credentials.yaml`（需包含 `version: 1` 与 `refs:`，且执行 `chmod 600 ~/.dsh/.credentials.yaml`）。
+- **绑定首位管理员**：用飞书 / Lark 登录后，打开左下角 **「个人设置 → 账号管理」** 一键复制 **账号 ID（`<tenantKey>:<openId>`）**，填入 `administratorUsers` 并重启即可解锁管理后台（管理员默认走宿主机工作区，本机不装 Docker 也能直接使用）。
+- **本机轻量模式（可选）**：若本机未准备 Docker 镜像且希望所有人都复用 DSH 原生模型配置，可在 `~/.dsh/profiles/web/cordis.patch.yml` 的 `enterprise-hub.config` 下追加 `tenantDockerRuntime: { enabled: false }` 与 `primaryCredential: { required: false }`。
+
+> ⚠️ **国内飞书用户提醒**：插件默认 `oauth.platform` 为国际版 `lark`，国内飞书请在引导页选择「飞书（国内版）」或在配置中显式设置 `oauth.platform: feishu`。
+
+### 4. 配置策略目录（可选，进阶团队 GitOps 治理）
 
 **方式 A：模块化配置目录（推荐，适合团队 GitOps 管理）**
 
@@ -168,9 +194,9 @@ RUN apk add --no-cache py3-pip && \
 
 </details>
 
-配置完成后重启 `dsh web`，访问入口将自动重定向至飞书 / Lark 登录页。
+配置完成后重启 `dsh web`，访问入口将自动重定向至飞书 / Lark 授权登录页（本机若暂未构建 Docker 沙箱镜像或不想强制个人 API Key 门禁，可在 `base.yaml` 中临时将 `tenantDockerRuntime.enabled` 与 `primaryCredential.required` 设为 `false`）。
 
-### 4. 部署到团队服务器（生产上线）
+### 5. 部署到团队服务器（生产上线）
 
 在一台 Linux 服务器（建议 4C8G+，已安装 Node.js 22+、Docker、Nginx）上供全员访问，按以下 4 步上线：
 
@@ -270,15 +296,33 @@ flowchart LR
 
 ## 🗺 路线图（Roadmap）
 
-当前 `v0.2` 已完成企业多租户底座、需求全生命周期技能包、工作流分发与安全沙箱闭环；后续重点演进方向：
+当前 `v0.3` 已完成企业多租户底座、9 个开箱全生命周期内置技能、可视化技能包/工作流热管理台与安全沙箱闭环；后续重点演进方向：
 
-- [ ] **技能包与工作流支持企业共创**：支持平台 / 部门 / 个人三级沉淀、审核上架与策略热更新
+- [x] **技能包与工作流可视化热管理**：管理员后台在线编排技能包、关联 Skills、部门权限矩阵与工作流，免重启热生效且不破坏 GitOps YAML
+- [ ] **技能包与工作流部门/个人级共创与审核发布**：支持多级角色提报、审核上架与版本回溯
 - [ ] **带 ACL 权限的代码与非代码知识库**：统一接入代码仓库与企业文档 / Wiki / SOP，按组织架构继承可见权限
 - [ ] **企业三层记忆层**：个人长期记忆 / 部门共享记忆 / 企业制度与历史经验记忆按权限分层沉淀与召回
 - [ ] **更多企业身份源适配**：支持企业微信 / 钉钉 / 通用 OIDC（SSO）登录与组织同步
 - [ ] **MCP 工具级三态治理 & HITL 人工审批**：升级为「允许 / 审批确认 / 禁用」，让高风险写操作经人工确认后闭环执行
 
 ## 🩹 常见问题
+
+<details>
+<summary>飞书 / Lark 企业自建应用需要开通哪些权限？为什么提示「未能同步部门」？</summary>
+
+按你的实际使用范围按需开通即可（所有权限均为只读，无需写权限）：
+
+| 使用场景 | 需开通的权限 Scope | 对应调用的开放平台接口 | 不开的影响 |
+| :--- | :--- | :--- | :--- |
+| **基础授权登录**（必需） | 在「应用能力」启用 **网页应用**（默认自带登录权限） | `authen/v2/oauth/token`<br>`authen/v1/user_info` | 无法发起授权登录 |
+| **展示邮箱 / 按邮箱配白名单**（推荐） | `contact:user.email:readonly` | `authen/v1/user_info`（`email` 字段） | 账号页不展示邮箱，仅能用 `open_id` 配白名单 |
+| **部门准入白名单 / 分部门策略**（按需） | `contact:user.department:readonly`<br>`contact:department.base:readonly` | `contact/v3/users/:id`<br>`contact/v3/departments/:id`<br>`contact/v3/departments/parent` | 部门查询返回 `-`；开启 `allowedRootDepartments` 后会触发 Fail-Close 拦截（HTTP 503） |
+
+**两个最高频排查点**：
+1. **通讯录权限范围（可见范围）**：即使开通了上述 Scope，也必须在应用后台确保 **可用范围 / 通讯录权限范围** 覆盖目标部门，否则接口仍返回空部门；
+2. **忘记发布版本**：每次修改重定向 URL、新增权限或调整可见范围后，都必须在「版本管理与发布」中 **创建版本并发布上线** 才会生效。
+
+</details>
 
 <details>
 <summary>技能包（skillPacks）和工作流（workflows）是插件自带的吗？和公司私有 Skill 会冲突吗？</summary>
@@ -314,14 +358,15 @@ flowchart LR
 <details>
 <summary>为什么 <code>dsh plugin add</code> 装不到刚发布的 npm 最新版本？</summary>
 
-DSH 内置的 pnpm 默认会跳过发布不足 24 小时的最新包版本；如需立刻安装刚发布的版本，请在命令中显式指定版本号，例如：`dsh plugin --profile web add dsh-enterprise-hub@0.2.0`。
+DSH 内置的 pnpm 默认会跳过发布不足 24 小时的最新包版本；如需立刻安装刚发布的版本，请在命令中显式指定版本号，例如：`dsh plugin --profile web add dsh-enterprise-hub@0.3.0`。
 
 </details>
 
 <details>
 <summary>本机开发不想配飞书应用，如何快速调试？</summary>
 
-仅在**本机回环地址（127.0.0.1 / localhost）**测试时，可在配置中临时开启 `oauth.allowMockAuth: true` 并配置 `oauth.mockUsers`，访问 `/api/auth/lark/login?mock=<user>` 即可免飞书登录。**生产环境务必保持 `allowMockAuth: false`。**
+- **单人快速体验**：未配置 OAuth 时，直接通过首次启动引导页（`setup (首次配置引导)` 链接或 `cat ~/.dsh/enterprise_hub_setup_token`）点击「立即以本机体验管理员进入」即可；
+- **多角色调试（管理员 / 普通员工 / 不同部门）**：仅在**本机回环地址（127.0.0.1 / localhost）**测试时，可在配置中临时开启 `oauth.allowMockAuth: true` 并配置 `oauth.mockUsers`，访问 `/api/auth/lark/login?mock=<user>` 切换模拟身份。**生产环境务必保持 `allowMockAuth: false`。**
 
 </details>
 

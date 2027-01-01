@@ -21,18 +21,28 @@ export * from './server/chat-api-service.ts';
 export * from './server/well-known-skill.ts';
 export * from './server/git-sync-service.ts';
 export * from './server/whitelist.ts';
+export * from './server/managed-config.ts';
 export * from './server/smart-data-policy.ts';
 export * from './runtime/tenant-container-manager.ts';
 
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installOwnerPropagation, installWebAuthentication } from './server/api-authorization.ts';
+import { installOwnerPropagation, installWebAuthentication, revokePrincipalConnections } from './server/api-authorization.ts';
 import { currentPrincipal, runWithPrincipal } from './server/auth-context.ts';
 import { patchTypertGatewayAuthorization } from './server/gateway-authorization.ts';
-import { registerAuthRoutes, type ExtraCredentialRouteBinding } from './server/routes.ts';
+import { registerAuthRoutes, type ExtraCredentialRouteBinding, type ManagedConfigController } from './server/routes.ts';
+import {
+  defaultHostSkillsDir,
+  formatManagedConfigYaml,
+  listAvailableSkills,
+  ManagedConfigStore,
+  type ManagedConfigResetScope
+} from './server/managed-config.ts';
 import { sessionManager } from './server/session-manager.ts';
 import { sessionScoper } from './server/session-scoper.ts';
-import { LarkOAuthService, type LarkOAuthConfig } from './server/oauth.ts';
+import { LarkOAuthService, LOCAL_SETUP_TRIAL_PRINCIPAL, type LarkOAuthConfig } from './server/oauth.ts';
 import { SkillPackStore } from './server/skill-packs.ts';
 import { installHiddenConversationPolicy } from './server/hidden-conversation-policy.ts';
 import { patchPersonalCredentialApi, installUserCredentialResolution } from './server/user-credential-resolution.ts';
@@ -83,7 +93,7 @@ import {
   type WellKnownSkillsConfig,
   type WorkflowItemConfig
 } from './server/plugin-config.ts';
-import { resolveDshStoragePath } from './utils/storage-utils.ts';
+import { resolveDshHomeDir, resolveDshStoragePath } from './utils/storage-utils.ts';
 import { expandTilde } from './utils/path-utils.ts';
 
 export const name = 'dsh-enterprise-hub';
@@ -116,6 +126,7 @@ export interface LarkPluginConfig extends WorkspacePolicyConfig {
   apiTokensPath?: string;
   userDirectoryPath?: string;
   whitelistPath?: string;
+  managedConfigPath?: string;
   chatTaskTimeoutMs?: number;
   tenantDockerRuntime?: TenantDockerRuntimeConfig;
   accessPolicyPath?: string;
@@ -128,7 +139,12 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
   sessionManager.configure(config.sessionSecret);
 
   const branding = resolveBrandingConfig(config.branding);
-  const oauthConfig = resolveOAuthConfig(config.oauth, config.allowMockAuth);
+  const managedConfigStore = new ManagedConfigStore(config.managedConfigPath);
+  const persistedPlatform = !config.oauth?.platform ? managedConfigStore.getOverrides()?.oauthPlatform : undefined;
+  const oauthConfig = resolveOAuthConfig(
+    persistedPlatform ? { ...config.oauth, platform: persistedPlatform } : config.oauth,
+    config.allowMockAuth
+  );
   const primaryCredential = resolvePrimaryCredentialConfig(config.primaryCredential);
   const extraCredentialConfigs = resolveExtraCredentialsConfig(config.extraCredentials);
   const providerDirectory = resolveProviderDirectoryConfig(config.providerDirectory);
@@ -138,6 +154,39 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
   const tokenOnboarding = resolveTokenOnboardingConfig(config.tokenOnboarding, branding.appName);
 
   const oauthService = new LarkOAuthService(oauthConfig, ctx.credentials);
+  const setupToken = crypto.randomBytes(18).toString('base64url');
+  const setupTokenFilePath = path.join(resolveDshHomeDir(), 'enterprise_hub_setup_token');
+  let setupTokenFileWritten = false;
+  const writeSetupTokenFile = () => {
+    try {
+      const dir = path.dirname(setupTokenFilePath);
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const tmp = path.join(dir, `.setup-token-${process.pid}-${Date.now()}.tmp`);
+      fs.writeFileSync(tmp, `${setupToken}\n`, { encoding: 'utf8', mode: 0o600 });
+      fs.chmodSync(tmp, 0o600);
+      fs.renameSync(tmp, setupTokenFilePath);
+      setupTokenFileWritten = true;
+    } catch {}
+  };
+  const removeSetupTokenFile = (onlyIfWritten = false) => {
+    if (onlyIfWritten && !setupTokenFileWritten) return;
+    setupTokenFileWritten = false;
+    try {
+      if (fs.existsSync(setupTokenFilePath)) fs.unlinkSync(setupTokenFilePath);
+    } catch {}
+  };
+  const isSetupTrialAllowedSync = (): boolean => oauthService.isConfiguredSync() === false;
+  if (typeof ctx.credentials?.resolve === 'function') {
+    void oauthService.isConfigured().then((configured) => {
+      if (!configured) {
+        writeSetupTokenFile();
+        const fallbackUrl = `http://127.0.0.1:${process.env.DSH_WEB_PORT || '3080'}/api/auth/lark/login?setupToken=${encodeURIComponent(setupToken)}`;
+        ctx.logger?.info?.(`[dsh-enterprise-hub] OAuth 尚未配置，本机首次配置引导链接: ${fallbackUrl} (Setup Token 已写入 ${setupTokenFilePath})`);
+      } else {
+        removeSetupTokenFile();
+      }
+    }).catch(() => {});
+  }
   const credentialStore = primaryCredential.enabled
     ? new UserCredentialStore(config.userCredentialPath, config.userCredentialMasterKey, primaryCredential.ref)
     : undefined;
@@ -168,6 +217,7 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
   const protectedCredentialRefs = new Set<string>(allPersonalStores.map((store) => store.ref));
 
   const workspacePolicy = new WorkspacePolicy(config);
+  workspacePolicy.setSetupTrialCheck(isSetupTrialAllowedSync);
   const modelPreferenceStore = new UserModelPreferenceStore(config.userModelPreferencePath);
   const defaultPolicyPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../config/access-policy.yaml');
   const accessPolicy = config.accessPolicy
@@ -175,15 +225,77 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
     : config.accessPolicyPath
       ? AccessPolicy.fromFile(config.accessPolicyPath, { required: true })
       : AccessPolicy.fromFile(defaultPolicyPath);
+  accessPolicy.applyRuntimeOverrides(managedConfigStore.getOverrides());
   const skillPackStore = new SkillPackStore(
     config.skillPacksPath || process.env.DSH_SKILL_PACKS_PATH || resolveDshStoragePath('lark_skill_packs.json'),
-    accessPolicy.getValidSkillPackIds()
+    () => accessPolicy.getValidSkillPackIds()
   );
   const apiTokenStore = new ApiTokenStore(config.apiTokensPath);
   const userDirectoryStore = new UserDirectoryStore(config.userDirectoryPath);
   const whitelistStore = new WhitelistStore(config.whitelistPath, userDirectoryStore);
   const gitSyncConfig = resolveGitSyncConfig(config.gitSync, workspacePolicy.sharedWorkspacePath);
   const pluginGitSyncService = new GitSyncService(gitSyncConfig, workspacePolicy.sharedWorkspacePath);
+
+  const useBundledSkills = config.bundledSkills !== false;
+  const getEffectiveWorkflows = (): WorkflowItemConfig[] => managedConfigStore.getOverrides()?.workflows ?? workflows;
+  const hostSkillsDirs = [
+    config.tenantDockerRuntime?.skillsPath || defaultHostSkillsDir(),
+    config.wellKnownSkills?.skillsDir
+  ];
+  const buildManagedConfigSnapshot = (): Record<string, unknown> => {
+    const policySnap = accessPolicy.getManagedSkillPackSnapshot();
+    const effectiveWorkflows = getEffectiveWorkflows();
+    const deptSet = new Set<string>(policySnap.knownDepartments);
+    for (const userEntry of whitelistStore.listKnownUsers()) {
+      const rawDept = typeof userEntry.department === 'string' ? userEntry.department : '';
+      if (!rawDept || rawDept === '-') continue;
+      for (const seg of rawDept.split(/\s+\/\s+/)) {
+        if (seg.trim()) deptSet.add(seg.trim());
+      }
+    }
+    const yamlExport = formatManagedConfigYaml({
+      skillPacks: policySnap.skillPacks,
+      defaultsSkillPacks: policySnap.defaultsSkillPacks,
+      departmentSkillPacks: policySnap.departmentSkillPacks,
+      workflows: effectiveWorkflows
+    });
+    return {
+      skillPacks: policySnap.skillPacks,
+      defaultsSkillPacks: policySnap.defaultsSkillPacks,
+      departmentSkillPacks: policySnap.departmentSkillPacks,
+      workflows: effectiveWorkflows,
+      availableSkills: listAvailableSkills(hostSkillsDirs, useBundledSkills),
+      knownDepartments: [...deptSet].sort((a, b) => a.localeCompare(b)),
+      credentialOptions: extraCredentialConfigs.map((c) => ({ id: c.id, label: c.label })),
+      whitelistFeatures: gatedMcp.enabled ? [{ feature: gatedMcp.feature, label: gatedMcp.label }] : [],
+      hasOverrides: managedConfigStore.hasOverrides(),
+      yamlExport
+    };
+  };
+  const managedConfigController: ManagedConfigController = {
+    getSnapshot: buildManagedConfigSnapshot,
+    update: (patch, updatedBy) => {
+      const next = managedConfigStore.update(patch, updatedBy);
+      accessPolicy.applyRuntimeOverrides(next);
+      if (patch.skillPacks !== undefined || patch.defaultsSkillPacks !== undefined || patch.departmentSkillPacks !== undefined) {
+        tenantContainerManager.invalidateAll();
+      }
+      return buildManagedConfigSnapshot();
+    },
+    reset: (scope: ManagedConfigResetScope) => {
+      managedConfigStore.reset(scope);
+      accessPolicy.applyRuntimeOverrides(managedConfigStore.getOverrides());
+      if (scope === 'all' || scope === 'skillPacks') {
+        tenantContainerManager.invalidateAll();
+      }
+      return buildManagedConfigSnapshot();
+    },
+    getWorkflowsForPrincipal: (principal, administrator) => {
+      const all = getEffectiveWorkflows();
+      if (administrator) return all;
+      return all.filter((wf) => accessPolicy.matchesAnyDepartment(principal?.user.department, wf.departments));
+    }
+  };
 
   const chatApiService = new ChatApiService({
     apiTokenStore,
@@ -198,7 +310,6 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
     taskTimeoutMs: config.chatTaskTimeoutMs
   });
 
-  const useBundledSkills = config.bundledSkills !== false;
   const tenantDockerConfig = config.tenantDockerRuntime
     ? { ...config.tenantDockerRuntime, bundledSkills: config.tenantDockerRuntime.bundledSkills ?? useBundledSkills }
     : (useBundledSkills ? undefined : { bundledSkills: false });
@@ -257,6 +368,7 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
   });
 
   ctx.effect?.(() => () => {
+    removeSetupTokenFile(true);
     disposeCredentials();
     return disposeTenantRuntime();
   }, 'dsh-enterprise-hub: user credentials & tenant Docker runtime');
@@ -328,13 +440,35 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
         primaryCredential,
         billingQuota,
         gatedMcp,
-        uiConfig
+        uiConfig,
+        managedConfig: managedConfigController,
+        setupToken,
+        onSetupOAuthSaved: (platform) => {
+          removeSetupTokenFile();
+          managedConfigStore.update({ oauthPlatform: platform }, 'local_setup');
+        }
       }));
       disposers.push(chatApiService.attachConnection(innerCtx.connection));
       disposers.push(chatApiService.registerRoutes(directAwareWebServer));
       disposers.push(registerWellKnownSkillRoutes(
         directAwareWebServer,
-        config.wellKnownSkills ? { ...config.wellKnownSkills, bundledSkills: useBundledSkills } : undefined
+        () => {
+          const baseWellKnown = config.wellKnownSkills;
+          if (baseWellKnown?.enabled === false) {
+            return { enabled: false, revision: managedConfigStore.getRevision() };
+          }
+          const mergedNames = new Set<string>(Array.isArray(baseWellKnown?.skillNames) ? baseWellKnown.skillNames : []);
+          for (const wf of getEffectiveWorkflows()) {
+            for (const skillName of wf.skills) mergedNames.add(skillName);
+          }
+          return {
+            enabled: mergedNames.size > 0,
+            skillsDir: baseWellKnown?.skillsDir || config.tenantDockerRuntime?.skillsPath,
+            skillNames: [...mergedNames],
+            bundledSkills: useBundledSkills,
+            revision: managedConfigStore.getRevision()
+          };
+        }
       ));
       disposers.push(installWebAuthentication(
         innerCtx.webServer,
@@ -347,7 +481,21 @@ export function apply(ctx: any, rawConfig: LarkPluginConfig = {}): void {
           authentication: innerCtx['connection.authentication'] ?? innerCtx.connection?.authentication,
           directRoutes,
           requirePrimaryCredential: primaryCredential.required,
-          primaryCredentialRef: primaryCredential.ref
+          primaryCredentialRef: primaryCredential.ref,
+          verifySetupTrialSession: async () => {
+            const configured = await oauthService.isConfigured();
+            if (configured) {
+              removeSetupTokenFile();
+              sessionManager.deleteSessionsByPrincipal(LOCAL_SETUP_TRIAL_PRINCIPAL);
+              revokePrincipalConnections(LOCAL_SETUP_TRIAL_PRINCIPAL);
+              return false;
+            }
+            return true;
+          },
+          isSetupTrialActiveSync: isSetupTrialAllowedSync,
+          getSetupEntryUrl: (baseUrl) => oauthService.isConfiguredSync() === false
+            ? `${baseUrl.replace(/\/+$/, '')}/api/auth/lark/login?setupToken=${encodeURIComponent(setupToken)}`
+            : undefined
         }
       ));
     } catch (error) {

@@ -22,7 +22,7 @@
 
 Out-of-the-box DSH is built for individual developers (no organization sign-in, shared host directories and global API keys). In real enterprise AI adoption, the hardest bottleneck is rarely model access itself — it is **multi-layer misalignment across the organization**:
 
-- **Context misalignment slows handoffs**: Everyone holds a different slice of business and codebase context. When an incident fires, tickets bounce from frontend → backend → core/trading teams, burning time re-aligning context at every hop.
+- **Context misalignment slows handoffs**: Everyone holds a different slice of business and codebase context. When an incident fires, tickets bounce from frontend → backend → operations, burning time re-aligning context at every hop.
 - **Unstandardized skills cause uneven delivery**: Personal prompts and skills stay scattered on individual machines without team-level curation, so the same requirement produces wildly different quality across engineers.
 - **Fragmented models & harnesses create capability gaps**: Different people run different models, harnesses, and toolchains, leaving no consistent quality baseline.
 - **Cross-department silos amplify the gap**: As adoption expands across **Engineering, Product, QA, and Operations**, every team using its own isolated AI magnifies knowledge drift and conflicting definitions.
@@ -52,6 +52,7 @@ That is why **`dsh-enterprise-hub`** is designed as an **Enterprise AI Hub** rat
 - **Encrypted Per-User Credentials (AES-256-GCM)**:
   - Personal primary LLM API Key binding with optional mandatory login gate;
   - Unlimited `extraCredentials` (analytics platforms / internal CLIs) with keyless config template rendering, online pre-save verification probes, and per-tenant subprocess env isolation.
+- **Zero-Restart Admin Console (`v0.3`)**: Administrators can manage Skill Packs, bind local or bundled Skills via checkboxes, configure bottom-up hierarchical department permission matrices, and edit Workflows (auto-synced to `/.well-known/skills`) directly inside **Personal Settings** — persisted to an isolated runtime override store (zero GitOps YAML conflicts) with one-click YAML export and reset.
 - **Opt-In Enterprise Extensions (disabled by default)**:
   - **Model Directory & Quota** (`providerDirectory` / `billingQuota`): Pin/hide providers, dynamic `/v1/models` filtering & recommended badges per user key, NewAPI/OneAPI balance widget;
   - **Gated MCP Governance** (`gatedMcp`): Whitelist-controlled Streamable HTTP MCP servers with real-time tool-level enforcement and in-app admin whitelist UI;
@@ -61,14 +62,15 @@ That is why **`dsh-enterprise-hub`** is designed as an **Enterprise AI Hub** rat
 
 ## 🚀 Quick Start
 
-### Prerequisites
+### Progressive Dependencies (Try First, Add Only What You Need)
 
-- Node.js `>= 22.0.0`
-- Installed DeepSeek Harness (`@deepseek-ai/dsh`)
-- A Feishu or Lark self-built app (`LARK_APP_ID` and `LARK_APP_SECRET`)
-- Docker (required when `tenantDockerRuntime` is enabled)
+| Mode | Required | Not Needed |
+| :--- | :--- | :--- |
+| **1-Minute Local Trial** | Node.js `>= 22` + `@deepseek-ai/dsh` only | ❌ Feishu/Lark App ❌ Docker ❌ Hand-written YAML |
+| **Lightweight Team / Personal OAuth** | + Feishu / Lark Custom App | ❌ Docker (disable sandbox or use admin role) |
+| **Full Enterprise Production Server** | + Docker Sandbox + Nginx HTTPS | ❌ External DB / Redis |
 
-### 1. Install
+### 1. Install (One-Command Rollback Anytime)
 
 - **CLI (recommended for `dsh web`)**:
 
@@ -77,9 +79,10 @@ dsh plugin --profile web add dsh-enterprise-hub
 ```
 
 - **Web UI**: Open **Plugins → Add Plugin**, search `dsh-enterprise-hub`, install and enable.
+- **Zero-risk Uninstall**: To restore vanilla DSH anytime without touching your sessions or settings, run `dsh plugin --profile web remove dsh-enterprise-hub` and restart `dsh web`.
 
 <details>
-<summary>Build from source & prepare sandbox base image (optional)</summary>
+<summary>Build from source & prepare sandbox base image (only when enabling Docker sandbox)</summary>
 
 ```bash
 git clone https://github.com/0xtangping/dsh-enterprise-hub.git
@@ -106,13 +109,36 @@ RUN apk add --no-cache py3-pip && \
 
 </details>
 
-### 2. Configure Feishu / Lark App
+### 2. Path A: 1-Minute Local Trial (Zero Config, No OAuth App, No Docker)
 
-1. Add redirect URL: `https://<your-domain>/api/auth/lark/callback` (local dev: `http://127.0.0.1:3080/api/auth/lark/callback`).
-2. For department policies, grant contact scopes: `contact:user.department:readonly`, `contact:department.base:readonly`.
-3. Store `LARK_APP_ID` and `LARK_APP_SECRET` in DSH credentials.
+Restart `dsh web` right after installing. When Feishu / Lark OAuth credentials are not configured yet, `dsh web` prints a loopback-only **`setup (首次配置引导)`** URL containing a one-time `Setup Token` (strictly limited to direct `127.0.0.1` access; rejected behind proxies or remote hosts):
 
-### 3. Configure & Restart
+1. Click the setup link in your terminal; if you installed via the Web UI or run `dsh web` in the background, run `cat ~/.dsh/enterprise_hub_setup_token` in a local shell to read the `0600` token and unlock the page.
+2. Click **"Enter as Local Trial Admin"** to open the workspace immediately:
+   - **6 requirement-lifecycle Skill Packs** (Business Research / PRD Draft / Requirement Pre-Review / Test Case / Release Check / Incident Analysis) are preloaded out of the box and wired to the 9 bundled skills;
+   - Open **Personal Settings → Skill Packs / Workflows** to try live visual editing and the multi-level department permission matrix;
+   - No per-user API key gate and no Docker required — reuses your host models and is automatically revoked the moment real OAuth credentials are configured.
+
+### 3. Path B: Connect Feishu / Lark (Lightweight Personal / Small Team)
+
+Complete these 4 steps in the [Feishu Open Platform](https://open.feishu.cn/app) (China) or [Lark Developer Console](https://open.larksuite.com/app) (Global):
+
+1. **Create App**: Create an **Enterprise Custom App** and copy its `App ID` and `App Secret`.
+2. **Enable Web App**: Under **Add Features**, enable **Web App**.
+3. **Set Redirect URL**: Under **Security Settings → Redirect URLs**, add `https://<your-domain>/api/auth/lark/callback` (local dev: `http://127.0.0.1:3080/api/auth/lark/callback`).
+4. **Grant Scopes & Publish a Version**: Grant email/contact read scopes as needed (see the full scope table & troubleshooting in [FAQ · Feishu / Lark App Scopes](#-faq)), then **create and publish a version** under **Version Management & Release** (unpublished apps fail OAuth).
+
+**Save Credentials & Promote Your First Admin**:
+- **Supply credentials (any of 3 ways, highest precedence first)**:
+  1. **First-Run Setup Page** (recommended — select Feishu or Lark, submit `App ID` / `App Secret`, writes `~/.dsh/.credentials.yaml` at `0600` and **hot-reloads without restart**);
+  2. **`~/.dsh/.env`** (`LARK_APP_ID=...` and `LARK_APP_SECRET=...`) or process / `systemd` `EnvironmentFile` variables;
+  3. **Manual `~/.dsh/.credentials.yaml`** (`version: 1` + `refs:` layout with `chmod 600`).
+- **Promote yourself to Admin**: After signing in with Feishu / Lark, open **Personal Settings → Account** and click **Copy** next to your **Account ID (`<tenantKey>:<openId>`)**, add it to `administratorUsers`, and restart (admins run on host workspaces and do not require Docker).
+- **Lightweight no-Docker mode (optional)**: To skip Docker sandboxes and per-user LLM key gates locally, set `tenantDockerRuntime: { enabled: false }` and `primaryCredential: { required: false }` under `enterprise-hub.config` in `~/.dsh/profiles/web/cordis.patch.yml`.
+
+> ⚠️ **Feishu (China) Users**: `oauth.platform` defaults to `lark` (Global). Select **Feishu** in the setup wizard or set `oauth.platform: feishu` explicitly.
+
+### 4. Configure Policies & Modules (Optional, Team GitOps Governance)
 
 **Option A: Modular `configDir` (recommended for GitOps)**
 
@@ -166,9 +192,9 @@ See [cordis.patch.example.yml](./cordis.patch.example.yml) for the full referenc
 
 </details>
 
-Restart `dsh web`, and visitors will be redirected to your Feishu / Lark sign-in flow.
+Restart `dsh web`, and visitors will be redirected to your Feishu / Lark sign-in flow (for quick local trials without building the Docker sandbox image or binding a per-user LLM key, set `tenantDockerRuntime.enabled: false` and `primaryCredential.required: false` in `base.yaml`).
 
-### 4. Deploy to a Team Server (Production)
+### 5. Deploy to a Team Server (Production)
 
 To host the hub for your whole team on a Linux server (4 vCPU / 8 GB RAM+ with Node.js 22+, Docker, and Nginx):
 
@@ -267,15 +293,33 @@ Full examples: [cordis.patch.example.yml](./cordis.patch.example.yml) · [config
 
 ## 🗺 Roadmap
 
-`v0.2` ships the core multi-tenant platform, requirement-lifecycle Skill Packs, Workflow distribution, and Docker sandboxes. Upcoming priorities:
+`v0.3` ships the multi-tenant enterprise hub, 9 bundled lifecycle skills, zero-restart Admin Console for Skill Packs & Workflows, and Docker sandboxes. Upcoming priorities:
 
-- [ ] **Enterprise Co-Creation for Skill Packs & Workflows**: Platform / department / personal scopes with review publishing and hot config reload
+- [x] **Visual Hot-Reload Management for Skill Packs & Workflows**: Admin UI for skill pack CRUD, department matrices, and workflow editing without breaking GitOps YAML
+- [ ] **Multi-Role Skill Pack & Workflow Co-Creation**: Department/personal submission, review workflow, and versioned publishing
 - [ ] **ACL-Aware Code & Non-Code Knowledge Base**: Unified indexing for code repos, docs, wikis, and SOPs inheriting organization permissions
 - [ ] **Three-Tier Enterprise Memory Layer**: Scoped personal, department, and organization memory with permission-aware recall
 - [ ] **More Enterprise Identity Providers**: WeCom, DingTalk, and generic OIDC / SSO adapters
 - [ ] **Three-State MCP Governance & HITL Approval**: Upgrade `gatedMcp` to Allow / Human-Approval / Deny for safe write-operation loops
 
 ## 🩹 FAQ
+
+<details>
+<summary>Which Feishu / Lark custom app scopes are required? Why does department sync fail?</summary>
+
+Grant only the read-only scopes you need (no write scopes are required):
+
+| Use Case | Required Scopes | OpenAPI Endpoints Called | Impact if Omitted |
+| :--- | :--- | :--- | :--- |
+| **Basic OAuth sign-in** (required) | Enable **Web App** capability (default login scope included) | `authen/v2/oauth/token`<br>`authen/v1/user_info` | Users cannot sign in |
+| **Email display & email-based whitelists** (recommended) | `contact:user.email:readonly` | `authen/v1/user_info` (`email` field) | Email omitted on profile; whitelists must use `open_id` |
+| **Department allowlist & per-dept policies** (optional) | `contact:user.department:readonly`<br>`contact:department.base:readonly` | `contact/v3/users/:id`<br>`contact/v3/departments/:id`<br>`contact/v3/departments/parent` | Department resolves to `-`; triggers Fail-Close block (HTTP 503) when `allowedRootDepartments` is set |
+
+**Two most common gotchas**:
+1. **Contact visibility scope**: Even with scopes granted, ensure your app's **Availability / Contact visibility scope** covers the target departments, or lookups still return empty.
+2. **Unpublished changes**: After changing redirect URLs, scopes, or visibility, always **create and publish a new app version** in the developer console.
+
+</details>
 
 <details>
 <summary>Are Skill Packs and Workflows bundled? Will they conflict with our company's private skills?</summary>
@@ -311,14 +355,15 @@ Extend the base image with a second-layer Dockerfile (`FROM dsh-tenant-base:late
 <details>
 <summary>Why doesn't <code>dsh plugin add</code> install a newly published npm version right away?</summary>
 
-pnpm inside DSH skips package versions published within the last 24 hours by default. Pin the exact version when testing a fresh release, e.g., `dsh plugin --profile web add dsh-enterprise-hub@0.2.0`.
+pnpm inside DSH skips package versions published within the last 24 hours by default. Pin the exact version when testing a fresh release, e.g., `dsh plugin --profile web add dsh-enterprise-hub@0.3.0`.
 
 </details>
 
 <details>
 <summary>How can I test locally without configuring a Feishu/Lark app?</summary>
 
-On loopback (`127.0.0.1` / `localhost`) only, temporarily enable `oauth.allowMockAuth: true` with `oauth.mockUsers`, then visit `/api/auth/lark/login?mock=<user>`. **Always keep `allowMockAuth: false` in production.**
+- **Quick single-user trial**: When OAuth is unconfigured, open the loopback setup link (or read the token via `cat ~/.dsh/enterprise_hub_setup_token`) and click **"Enter as Local Trial Admin"**.
+- **Multi-role testing (admin / ordinary / departments)**: On loopback (`127.0.0.1` / `localhost`) only, temporarily enable `oauth.allowMockAuth: true` with `oauth.mockUsers`, then visit `/api/auth/lark/login?mock=<user>`. **Always keep `allowMockAuth: false` in production.**
 
 </details>
 
