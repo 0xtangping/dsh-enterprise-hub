@@ -12,77 +12,88 @@
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22.0.0-339933">
 </p>
 
-> **DSH 企业中台** —— 把单人版 **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** 升级为全公司共用的企业级多租户 AI 中台：一个 MIT 插件，补齐**飞书/Lark 登录、组织 RBAC、需求全生命周期技能包、每用户 Docker 沙箱、个人凭据隔离与本地 Agent 互联**，以中台形态实现需求全生命周期的全链路对齐。
+<p align="center">
+  <b>一个 MIT 插件，把单人版 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness (DSH)</a> 升级为全公司共用的多租户 AI 中台</b><br/>
+  飞书 / Lark 登录 · 部门权限隔离 · 9 个开箱全生命周期技能 · 每用户 Docker 沙箱 · 本地 Agent 互联
+</p>
+
+<p align="center">
+  <a href="#-30-秒看懂原版-dsh-vs-企业中台">30 秒看懂</a> ·
+  <a href="#-按角色看能做什么">按角色怎么用</a> ·
+  <a href="#-快速上手">1 分钟尝鲜</a> ·
+  <a href="#-团队生产部署">生产部署</a> ·
+  <a href="#-架构与安全边界">架构与安全</a> ·
+  <a href="#-常见问题">常见问题</a>
+</p>
 
 <p align="center">
   <img src="assets/demo.png" alt="DSH 企业中台（DSH Enterprise Hub）— 企业多租户 AI 中台与需求全生命周期技能包" width="100%">
 </p>
 
-## 为什么叫「DSH 企业中台」
+## ⚡ 30 秒看懂：原版 DSH vs 企业中台
 
-原版 DSH 面向个人开发者（无组织登录、所有人共享宿主机目录和全局 API Key）。但在真实企业落地 AI 时，最大的障碍从来不是“有没有接入模型”，而是**信息与能力的多重不对齐**：
+| 维度 | 原版 DSH（个人开发版） | 装上 `dsh-enterprise-hub`（企业中台） |
+| :--- | :--- | :--- |
+| **账号与权限** | 单人本地使用，无组织登录 | **飞书（国内）/ Lark（国际）扫码登录**，按组织架构自动同步部门与角色权限 |
+| **知识与代码库** | 所有人直接读写本机目录 | **双工作区隔离**：全员只读共享知识库/代码库 + 每人独立可写私有空间（可选 Docker 沙箱） |
+| **AI 能力沉淀** | 提示词与 Skill 散落在个人电脑 | **内置 9 个全生命周期技能** + 管理员可视化热编排技能包，让全员对齐同一套高质量标准 |
+| **API Key 费用** | 共用全局 Key，难拆分隔离 | 每人独立加密保存个人 API Key（AES-256-GCM），支持额度查看与按 Key 动态拉取可用模型 |
+| **端云协同** | 网页端与本地 CLI 各自独立 | **个人 API Token + 工作流分发**，本机 Codex / Claude Code / DSH 直接按本人权限查中台口径 |
+| **DSH 版本兼容** | — | **`v0.4` 双版本兼容** DSH `0.4.0-rc.2` 与 `0.3.x`，安全放开正文搜索、轮次导览、未读红点与 `Cmd+/` 快捷键 |
 
-- **上下文不对齐，信息流转变慢**：每个人掌握的业务与代码上下文各不相同；一个故障报出来，前端转后端、后端转运营，大量时间消耗在反复还原和对齐上下文。
-- **Skill 未统一沉淀，交付水平参差**：个人提示词与 Skill 散落在各自电脑里，缺乏团队级沉淀，同一个需求由不同人来做，实现质量差异极大。
-- **模型与 Harness 不一致，AI 能力参差**：每个人使用的模型、Harness 与工具链各不相同，导致 AI 的输出基线与能力边界难以统一。
-- **跨部门各自为战，差异被成倍放大**：当范围扩展到**研发、产品、测试、运营**等部门，大家各用各的 AI，认知断层和口径冲突会被进一步放大。
+<details>
+<summary>为什么企业落地 AI 需要「中台」而不只是套一层登录？（展开背景）</summary>
 
-因此，**`dsh-enterprise-hub`** 不只是给 DSH 套一层多租户外壳，而是以**「企业中台」**的形态在 DSH 内部补齐统一治理层——无需额外数据库或重型中间件，通过 YAML 单一事实源统一收口共享上下文底座、标准 Skill 资产、模型策略与组织权限，**实现需求全生命周期的全链路对齐**。
+真实企业落地 AI 时，最大的障碍往往不是“有没有接入模型”，而是**多重不对齐**：
+- **上下文不对齐**：前端、后端、产品、运营各自掌握一部分信息，排查故障或对需求时大量时间花在反复拉齐上下文；
+- **Skill 没沉淀**：好用的提示词散落在个人电脑里，同一个需求不同人做出来质量参差不齐；
+- **跨部门口径打架**：研发看代码细节、业务看业务规则，各用各的 AI 会放大认知断层。
 
-## 🎯 核心亮点：以中台形态，打通需求全生命周期全链路对齐
+`dsh-enterprise-hub` 不需要额外数据库或重型中间件，直接用 YAML 单一事实源把**共享上下文底座、标准 Skill 资产、模型策略、部门权限**收口在 DSH 内部，实现从业务调研到线上排障的全链路对齐。
 
-`dsh-enterprise-hub` 通过**云端中台技能包 + 本地工作流分发 + 部门策略**，把分散的个人 AI 用法收口为统一的组织级能力：
+</details>
 
-- **云端中台 · 需求全生命周期技能包（`skillPacks`）**：在 `access-policy.yaml` 中集中编排并沉淀各阶段标准技能包（如**业务调研 → 需求预审 → 上线预审 → 故障分析 → 数据分析 → 智能问数**），每个技能包统一绑定专属指令约束、底层 Skills 集合、凭据门禁、白名单门禁及共享库同步策略，前端入口与后端校验自动一致。
-- **本地 Agent · 工作流管理与技能分发（`workflows` + `/.well-known/skills`）**：管理员在 `extensions.yaml` 中声明团队标准研发/评审/交付工作流，员工在 **「个人设置 → 工作流管理」** 填入个人路径即可一键复制配置提示词给本机 Agent（Codex / Claude Code / DSH）；配合 **「令牌管理」** 签发的个人 API Token 与 `POST /api/v1/chat`，本地 Agent 干活时自动以当前员工的真实部门权限反查中台口径，打通云端与本机闭环。
-- **同源上下文底座 · 分角色语境对齐**：全局安全红线 Prompt + 统一共享知识/代码底座 + 按部门差异化提示词（研发看底层实现与调用链，业务岗位自动切换为通俗业务语言），让跨部门围绕同一份事实底座高效协作。
+## 👥 按角色看能做什么
+
+开箱内置 [**9 个脱敏全生命周期技能**](./skills/README.md)，通过 6 个云端技能包串联起「**业务调研 → 需求初稿 → 需求预审 → 测试用例 → 上线预审 → 故障分析**」，不同岗位进入后自动看到匹配自己角色的语言风格与工具边界：
+
+| 角色 | 勾选技能包 / 入口 | 怎么用 | 得到什么 |
+| :--- | :--- | :--- | :--- |
+| **业务 / 运营** | `业务调研` / `需求初稿` | 直接用自然语言问现行规则，或粘贴粗粒度诉求/飞书文档 | 业务人话版现行规则说明，或对齐现行系统的标准 PRD 初稿 + 待拍板清单 |
+| **产品经理** | `需求初稿` / `需求预审` | 发需求描述或飞书/Lark 文档链接 | 拉评审前先挑出 P0/P1 逻辑漏洞、口径冲突与缺失的逆向流程 |
+| **测试工程师** | `测试用例` / `故障分析` | 发 PRD 文档或粘贴报错/日志现象 | 锚定真实代码状态机与后台路径的 16 列标准测试用例，或快速定位故障断点 |
+| **研发工程师** | `上线预审` / `故障分析` + 本地工作流 | 网页端做发版前五大 P0 & SQL 红线审查；在「个人设置 → 工作流管理」一键复制配置到本机 Agent | 云端严守上线防漏，本地 Agent 自动复用团队研发规范与双类五维独立评审 |
+| **团队管理员** | `个人设置 → 技能包 / 工作流 / 白名单管理` | 在网页端可视化编排技能包、勾选技能、配多层级部门权限与受控 MCP 白名单 | **免重启热生效**，不破坏 GitOps YAML，支持一键导出 YAML 与恢复默认 |
 
 <p align="center">
-  <img src="assets/demo-settings.png" alt="DSH Enterprise Hub — 个人设置与工作流管理（账号管理 / 令牌管理 / 工作流管理 / 白名单管理）" width="100%">
+  <img src="assets/demo-settings.png" alt="DSH Enterprise Hub — 个人设置与管理台（账号管理 / 令牌管理 / 工作流管理 / 技能包管理 / 白名单管理）" width="100%">
 </p>
-
-## ✨ 全功能特性
-
-- **飞书（国内版）& Lark（国际版）OAuth 登录**：支持 `oauth.platform: feishu | lark` 一键切换与私有化 OpenAPI 域名；自动同步部门层级，支持一级部门 Fail-Close 准入白名单。
-- **双工作区隔离**：
-  - **共享只读工作区**（`sharedWorkspacePath`）：全员只读检索团队共享知识库与代码库，严格拦截一切写入。
-  - **独立私有工作区**（`independentWorkspaceRoot`）：按用户隔离目录、上传累计配额管控与可执行文件头（Magic Header）上传防线。
-- **每用户 Docker 沙箱容器**：为非管理员自动分配独立容器，只读挂载共享区与授权 Skills、可写挂载个人目录，提供 CPU/内存/PID 限额、可选宿主机 `lark-cli` 代理与自定义环境变量/辅助脚本挂载。
-- **YAML 驱动的 RBAC（单一事实源）**：通过 `access-policy.yaml` 统一治理部门准入、全局安全红线、分部门可用模型列表与技能包权限。
-- **个人凭据加密隔离（AES-256-GCM）**：
-  - 支持主模型网关个人 API Key 绑定与可选首次登录强制门禁；
-  - 支持任意多个 `extraCredentials`（第三方数据分析/内部 CLI 凭据），自动写入容器内无密钥配置模板、保存前在线探针校验、子进程按租户隔离注入。
-- **管理后台免重启热治理（`v0.3`）**：管理员在 **「个人设置 → 技能包管理 / 工作流管理」** 中可直接可视化维护技能包定义、勾选绑定宿主机或插件内置 Skills、配置按组织多层级部门自底向上继承的权限矩阵、编辑工作流并实时同步至 `/.well-known/skills`；改动落盘至独立运行时覆写层（零破坏 GitOps YAML），并支持一键导出 YAML 与恢复默认。
-- **按需开启的企业扩展（默认关闭，随用随开）**：
-  - **模型目录与额度**（`providerDirectory` / `billingQuota`）：模型置顶/隐藏、按用户 Key 动态拉取 `/v1/models` 过滤及推荐角标、兼容 NewAPI / OneAPI 剩余额度展示；
-  - **受控 MCP 治理**（`gatedMcp`）：白名单管控 Streamable HTTP MCP 服务及工具级实时拦截，管理员可在页面实时增删白名单；
-  - **对外开放与本地协同**（`tokenOnboarding` / `wellKnownSkills` / `workflows`）：个人 API Token 管理、异步 HTTP Chat API（支持交互确认续接）、标准技能静态分发与本地工作流引导；
-  - **共享库并发同步**（`gitSync`）：命中对应技能包时，会话前自动并发拉取共享只读库最新分支；
-  - **安全重启预检**：管理员点击页面重启按钮前自动校验本地插件产物与 `dsh web --dump-config` 配置树，防止配置异常导致服务无法启动或退回原生页。
 
 ## 🚀 快速上手
 
-### 按需依赖一览（先体验，再按需叠加）
+> [!TIP]
+> **零心理负担尝鲜**：本机体验不需要飞书应用、不需要 Docker、不需要写 YAML；随时可执行 `dsh plugin --profile web remove dsh-enterprise-hub` 一键卸载，100% 无痛还原原版 DSH。
 
-| 使用场景 | 必需环境 | 暂不需要 |
+### 按需准备环境
+
+| 使用阶段 | 必需环境 | 暂不需要 |
 | :--- | :--- | :--- |
-| **本机 1 分钟尝鲜** | 仅 Node.js `>= 22` + `@deepseek-ai/dsh` | ❌ 飞书应用 ❌ Docker ❌ 手写 YAML |
-| **接入飞书 / Lark 轻量自用或小团队** | + 飞书 / Lark 企业自建应用 | ❌ Docker（关闭沙箱或用管理员身份即可） |
-| **企业全功能生产服务器** | + Docker 沙箱 + Nginx HTTPS | ❌ 外部数据库 / Redis |
+| **1. 本机 1 分钟尝鲜** | 仅 Node.js `>= 22` + `@deepseek-ai/dsh` | ❌ 飞书应用 ❌ Docker ❌ 手写 YAML |
+| **2. 接入飞书 / Lark 轻量自用** | + 飞书 / Lark 企业自建应用 | ❌ Docker（关闭沙箱或用管理员身份即可） |
+| **3. 团队生产服务器** | + Docker 沙箱 + Nginx HTTPS | ❌ 外部数据库 / Redis |
 
-### 1. 安装插件（随时可 1 条命令无痛卸载还原原版 DSH）
-
-- **命令行安装（推荐，`dsh web`）**：
+### 第 1 步：安装插件
 
 ```bash
 dsh plugin --profile web add dsh-enterprise-hub
 ```
 
-- **图形界面安装**：打开 DSH Web 的 **插件 → 添加插件**，搜索 `dsh-enterprise-hub` 点击安装并启用。
-- **无痛回退 / 卸载**：如需随时恢复原版 DSH，执行 `dsh plugin --profile web remove dsh-enterprise-hub` 并重启 `dsh web` 即可，不会破坏原有对话与配置。
+> [!NOTE]
+> **图形界面安装**：也可在 DSH Web 的 **插件 → 添加插件** 中搜索 `dsh-enterprise-hub` 一键安装。
+> 如需立刻安装刚发布不足 24 小时的最新 npm 版本（绕过 pnpm 默认冷却期），请显式带版本号：`dsh plugin --profile web add dsh-enterprise-hub@0.4.1`。
 
 <details>
-<summary>从源码构建与沙箱镜像准备（仅启用 Docker 沙箱时需要）</summary>
+<summary>进阶：从源码构建 / 构建 Docker 租户沙箱镜像（仅启用 Docker 沙箱时需要）</summary>
 
 ```bash
 git clone https://github.com/0xtangping/dsh-enterprise-hub.git
@@ -94,7 +105,7 @@ npm run build
 docker build -t dsh-tenant-base:latest ./docker
 ```
 
-如需在沙箱内追加团队私有 CLI（如内部 Python wheel 或命令行工具），建议通过二层镜像扩展而无需改动插件源码：
+如需在沙箱内追加团队私有 CLI（如内部 Python wheel 或命令行工具），推荐二层镜像扩展，升级插件零冲突：
 
 ```dockerfile
 FROM dsh-tenant-base:latest
@@ -109,50 +120,55 @@ RUN apk add --no-cache py3-pip && \
 
 </details>
 
-### 2. 动线 A：个人本机 1 分钟体验（零配置、免飞书、免 Docker）
+### 第 2 步：本机 1 分钟体验（免飞书、免 Docker）
 
-装完插件直接重启 `dsh web`，浏览器打开 `http://127.0.0.1:3080` 会自动进入 **初次启动配置引导页**（仅在「未配置 OAuth + 零企业配置初装态 + 本机 `127.0.0.1` 直连且无反代头」时开放，生产环境与公网/Nginx 自动 Fail-Close 关闭）：
+装完重启 `dsh web`，浏览器打开 `http://127.0.0.1:3080` 会自动进入 **初次启动引导页**（仅本机 `127.0.0.1` 零配置初装时开放，公网/反代自动关闭）：
 
-1. 直接点击 **「立即以本机体验管理员进入」**，1 秒进入主工作台：
-   - 对话栏已默认预置 **6 个需求全生命周期技能包**（业务调研 / 需求初稿 / 需求预审 / 测试用例 / 上线预审 / 故障分析），直接绑定插件内置的 9 个脱敏技能，开箱就能提问；
-   - 点击左下角头像进入 **「个人设置 → 技能包管理 / 工作流管理」**，可直接体验可视化编辑、勾选内置技能与多层级部门权限矩阵；
-   - 无需绑定额外个人 API Key，也无需安装 Docker，复用宿主已有模型即可体验；待后续配好飞书 / Lark OAuth 后，体验会话会自动失效。
+1. 点击 **「立即以本机体验管理员进入」**，1 秒进入工作台；
+2. 输入框下方已预置 **6 个开箱技能包**（业务调研 / 需求初稿 / 需求预审 / 测试用例 / 上线预审 / 故障分析），复用宿主机已有模型直接提问；
+3. 点击左下角头像进入 **「个人设置 → 技能包管理 / 工作流管理」**，可直接体验可视化热编辑与多层级部门权限矩阵。
 
-### 3. 动线 B：接入飞书 / Lark（轻量自用 / 小团队）
+### 第 3 步：接入飞书 / Lark 登录（小团队轻量使用）
 
-按以下 4 步在 [飞书开放平台](https://open.feishu.cn/app)（国内版）或 [Lark Developer Console](https://open.larksuite.com/app)（国际版）创建应用：
+在 [飞书开放平台](https://open.feishu.cn/app)（国内版）或 [Lark Developer Console](https://open.larksuite.com/app)（国际版）完成 4 步：
+1. 新建 **企业自建应用**，拿到 `App ID` 和 `App Secret`；
+2. 在「添加应用能力」中开启 **网页应用**；
+3. 在「安全设置 → 重定向 URL」添加 `https://<your-domain>/api/auth/lark/callback`（本机为 `http://127.0.0.1:3080/api/auth/lark/callback`）；
+4. 按需开通邮箱/通讯录只读权限（见下方 [常见问题](#-常见问题)），并在「版本管理与发布」中**发布版本**。
 
-1. **创建应用**：新建 **企业自建应用**，在「凭证与基础信息」获取 `App ID` 与 `App Secret`。
-2. **启用网页应用**：在「添加应用能力」中开启 **网页应用**。
-3. **配置回调地址**：在「安全设置 → 重定向 URL」添加 `https://<your-domain>/api/auth/lark/callback`（本机开发为 `http://127.0.0.1:3080/api/auth/lark/callback`）。
-4. **按需开通权限并发布版本**：在「权限管理」开通邮箱 / 通讯录权限（完整权限对照表与常见排查见下方 [常见问题 · 飞书 / Lark 权限清单](#-常见问题)），最后在「版本管理与发布」中**创建版本并发布上线**（未发布版本会导致授权失败）。
+随后在首次引导页直接选择 **飞书（国内版）** 或 **Lark（国际版）**，粘贴 `App ID` / `App Secret` 保存即可**免重启热生效**；登录后打开左下角 **「个人设置 → 账号管理」** 复制 **账号 ID（`<tenantKey>:<openId>`）** 填入 `administratorUsers` 即成为管理员。
 
-**填入凭据并升级为管理员（免翻日志）**：
-- **写入凭据（3 选 1，优先级从高到低）**：
-  1. 在首次引导页选择 **飞书（国内版）** 或 **Lark（国际版）**，直接粘贴 `App ID` / `App Secret` 保存（自动以 `0600` 权限写入 `~/.dsh/.credentials.yaml` 并**免重启热生效**）；
-  2. 或写入 `~/.dsh/.env`（追加 `LARK_APP_ID=...` 与 `LARK_APP_SECRET=...`）或通过进程环境变量 / `systemd` `EnvironmentFile` 注入；
-  3. 或手动维护 `~/.dsh/.credentials.yaml`（需包含 `version: 1` 与 `refs:`，且执行 `chmod 600 ~/.dsh/.credentials.yaml`）。
-- **绑定首位管理员**：用飞书 / Lark 登录后，打开左下角 **「个人设置 → 账号管理」** 一键复制 **账号 ID（`<tenantKey>:<openId>`）**，填入 `administratorUsers` 并重启即可解锁管理后台（管理员默认走宿主机工作区，本机不装 Docker 也能直接使用）。
-- **本机轻量模式（可选）**：若本机未准备 Docker 镜像且希望所有人都复用 DSH 原生模型配置，可在 `~/.dsh/profiles/web/cordis.patch.yml` 的 `enterprise-hub.config` 下追加 `tenantDockerRuntime: { enabled: false }` 与 `primaryCredential: { required: false }`。
+> [!IMPORTANT]
+> 插件默认 `oauth.platform` 为国际版 `lark`。国内飞书用户请在引导页勾选「飞书（国内版）」，或在配置中设置 `oauth.platform: feishu`。
 
-> ⚠️ **国内飞书用户提醒**：插件默认 `oauth.platform` 为国际版 `lark`，国内飞书请在引导页选择「飞书（国内版）」或在配置中显式设置 `oauth.platform: feishu`。
+<details>
+<summary>其他凭据写入方式 & 本机无 Docker 轻量配置</summary>
 
-### 4. 配置策略目录（可选，进阶团队 GitOps 治理）
+- **凭据写入优先级（从高到低）**：
+  1. 引导页保存（自动以 `0600` 权限写入 `~/.dsh/.credentials.yaml` 并热生效）；
+  2. 写入 `~/.dsh/.env`（`LARK_APP_ID=...` / `LARK_APP_SECRET=...`）或通过 `systemd` `EnvironmentFile` 注入；
+  3. 手动维护 `~/.dsh/.credentials.yaml`（含 `version: 1` 与 `refs:`，并 `chmod 600`）。
+- **本机无 Docker 轻量模式**：在 `~/.dsh/profiles/web/cordis.patch.yml` 的 `enterprise-hub.config` 下追加 `tenantDockerRuntime: { enabled: false }` 与 `primaryCredential: { required: false }`，全员即可复用宿主模型体验。
 
-**方式 A：模块化配置目录（推荐，适合团队 GitOps 管理）**
+</details>
 
-复制 [config/example](./config/example) 到独立目录（如 `~/.dsh/enterprise-hub`），在 `~/.dsh/profiles/web/cordis.patch.yml` 中仅需写一行入口：
+## 🏢 团队生产部署
 
-```yaml
-- id: enterprise-hub
-  config:
-    configDir: ~/.dsh/enterprise-hub
-    # 本机调试时可内联覆盖任意单项（内联字段优先级高于 configDir）
-    # oauth:
-    #   allowMockAuth: true
-```
+适合 4 vCPU / 8 GB RAM 及以上的 Linux 服务器（Node.js 22+、Docker、Nginx），全部策略文件支持 GitOps 目录管理：
 
-目录按职责拆分为独立文件，按需创建（未创建的文件自动跳过）：
+1. **启用模块化配置目录**：复制 [config/example](./config/example) 到 `~/.dsh/enterprise-hub`，在 `~/.dsh/profiles/web/cordis.patch.yml` 中仅需一行入口：
+   ```yaml
+   - id: enterprise-hub
+     config:
+       configDir: ~/.dsh/enterprise-hub
+   ```
+2. **准备目录与沙箱镜像**：创建共享只读库与租户目录，按需构建 `dsh-tenant-base:latest`；
+3. **配置 `systemd` 常驻与 Nginx HTTPS + WebSocket 反代**，并在 `base.yaml` 中设置 `publicBaseUrl: https://<your-domain>`。
+
+<details>
+<summary>展开完整生产部署清单（configDir 目录结构 / 内联配置 / systemd / Nginx 示例）</summary>
+
+**模块化配置目录结构（未创建的文件自动跳过）**：
 
 ```text
 ~/.dsh/enterprise-hub/
@@ -167,16 +183,68 @@ RUN apk add --no-cache py3-pip && \
 └── extensions.yaml      # 可选扩展（gatedMcp / wellKnownSkills / workflows / tokenOnboarding / gitSync）
 ```
 
-<details>
-<summary>方式 B：极简单文件内联配置</summary>
+**准备共享工作区与租户沙箱镜像**：
 
-在 `~/.dsh/profiles/web/cordis.patch.yml` 中直接内联配置（完整字段参考 [cordis.patch.example.yml](./cordis.patch.example.yml)）：
+```bash
+mkdir -p ~/dsh-shared-workspace ~/dsh-tenant-workspaces
+# 将团队只读文档/代码仓库 clone 到 ~/dsh-shared-workspace
+# 启用 tenantDockerRuntime 时构建租户沙箱基础镜像：
+docker build -t dsh-tenant-base:latest ~/.dsh/profiles/web/node_modules/dsh-enterprise-hub/docker
+```
+
+**`systemd` 服务托管（`Restart=always` 支持管理台安全一键重启）**：
+
+```ini
+# /etc/systemd/system/dsh-web.service
+[Unit]
+Description=DSH Enterprise Hub Web Service
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+User=<service-user>
+WorkingDirectory=/home/<service-user>
+ExecStart=/usr/bin/env dsh web --host 127.0.0.1 --port 3080
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now dsh-web
+```
+
+**Nginx HTTPS + WebSocket 反向代理**：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name ai.example.com;
+    client_max_body_size 100m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_read_timeout 3600s;
+    }
+}
+```
+
+**极简单文件内联配置参考**（完整字段见 [cordis.patch.example.yml](./cordis.patch.example.yml)）：
 
 ```yaml
 - id: enterprise-hub
   config:
     branding:
-      appName: "My Team AI"
+      appName: "我的团队 AI"
       supportContact: "IT 管理员"
     oauth:
       platform: feishu # 或 lark
@@ -187,93 +255,14 @@ RUN apk add --no-cache py3-pip && \
       - "<tenantKey>:<openId>"
     primaryCredential:
       enabled: true
-      required: false # 设为 true 则首次登录强制绑定个人 API Key
+      required: false
       ref: LLM_API_KEY
 ```
 
 </details>
 
-配置完成后重启 `dsh web`，访问入口将自动重定向至飞书 / Lark 授权登录页（本机若暂未构建 Docker 沙箱镜像或不想强制个人 API Key 门禁，可在 `base.yaml` 中临时将 `tenantDockerRuntime.enabled` 与 `primaryCredential.required` 设为 `false`）。
-
-### 5. 部署到团队服务器（生产上线）
-
-在一台 Linux 服务器（建议 4C8G+，已安装 Node.js 22+、Docker、Nginx）上供全员访问，按以下 4 步上线：
-
-1. **准备工作区与沙箱镜像**：
-   ```bash
-   mkdir -p ~/dsh-shared-workspace ~/dsh-tenant-workspaces
-   # 将团队需要全员只读共享的知识库/代码库克隆进 ~/dsh-shared-workspace
-   # 若启用了 tenantDockerRuntime，构建租户沙箱基础镜像（从已安装插件目录构建）：
-   docker build -t dsh-tenant-base:latest ~/.dsh/profiles/web/node_modules/dsh-enterprise-hub/docker
-   ```
-2. **用 `systemd` 常驻托管 `dsh web`**（仅监听本机回环 `127.0.0.1:3080`，安全交由反向代理对外暴露；管理员在页面点「重启」时也会由 `systemd` 自动拉起）：
-   ```ini
-   # /etc/systemd/system/dsh-web.service
-   [Unit]
-   Description=DSH Enterprise Hub Web Service
-   After=network-online.target docker.service
-
-   [Service]
-   Type=simple
-   User=<运行账号>
-   WorkingDirectory=/home/<运行账号>
-   ExecStart=/usr/bin/env dsh web --host 127.0.0.1 --port 3080
-   Restart=always
-   RestartSec=3
-
-   [Install]
-   WantedBy=multi-user.target
-   ```
-   ```bash
-   sudo systemctl daemon-reload && sudo systemctl enable --now dsh-web
-   ```
-3. **配置 Nginx HTTPS + WebSocket 反向代理**（务必透传 `Upgrade/Connection` 与 `X-Forwarded-*`，并在 `base.yaml` 中配置 `publicBaseUrl: https://ai.example.com`）：
-   ```nginx
-   server {
-       listen 443 ssl http2;
-       server_name ai.example.com;
-       # ssl_certificate / ssl_certificate_key 按实际证书填写
-       client_max_body_size 100m;
-
-       location / {
-           proxy_pass http://127.0.0.1:3080;
-           proxy_http_version 1.1;
-           proxy_set_header Upgrade $http_upgrade;
-           proxy_set_header Connection "upgrade";
-           proxy_set_header Host $host;
-           proxy_set_header X-Forwarded-Host $host;
-           proxy_set_header X-Forwarded-Proto $scheme;
-           proxy_set_header X-Real-IP $remote_addr;
-           proxy_read_timeout 3600s;
-       }
-   }
-   ```
-4. **绑定管理员与飞书回调**：
-   * 在飞书/Lark 开放平台将网页重定向 URL 配置为 `https://ai.example.com/api/auth/lark/callback`；
-   * 自己先用飞书登录一次，在 `base.yaml` 的 `administratorUsers` 填入 `<tenantKey>:<openId>`（可在启动日志或 `~/.dsh/` 用户目录记录中查看），重启 `sudo systemctl restart dsh-web` 即可正式面向全员开放。
-
-## 🗂 架构一览
-
-```mermaid
-flowchart LR
-    U[员工浏览器 Web] --> G[DSH Enterprise Hub 控制层]
-    LA[本地 IDE / CLI Agent] -->|Personal Token + Chat API / Skills| G
-    G -->|OAuth + 部门树同步| L[飞书 / Lark 开放平台]
-    G --> P[YAML 策略引擎<br/>RBAC · 技能包 · 凭据隔离 · MCP 白名单]
-    P --> S[每用户 Docker 沙箱容器]
-    S -->|只读挂载| R[共享只读知识库 / 代码库]
-    S -->|可写挂载 + 配额| W[用户独立私有工作区]
-    S -->|受限本机代理| C[宿主机 lark-cli / 外部 MCP]
-```
-
-## ⚠️ 安全边界（必读）
-
-- **默认 Fail-Close**：未配置 `administratorUsers` 时默认无管理员；生产环境强制关闭 `allowMockAuth`；可配置一级部门准入白名单，未命中一律拒绝登录。
-- **传输与写入防线**：HTTP / WebSocket 双向校验登录态与跨站 Origin/CSRF；共享工作区对普通用户严格只读；上传接口强制校验扩展名、累计配额与可执行文件 Magic Header。
-- **沙箱与凭据隔离**：租户容器启用 `CapDrop: ALL`、`no-new-privileges:true` 及 CPU/内存/PID 限额；用户个人凭据采用 AES-256-GCM 加密落盘，按用户隔离注入。
-- **安全重启门禁**：管理员通过页面触发重启前，服务端先校验本地插件产物与 `dsh web --dump-config` 配置树（确认插件已启用且原生 Token 登录已关闭），不通过则阻止退出并展示具体原因。
-
-## 🧩 核心配置速查表
+<details>
+<summary>展开 13 项核心配置块速查表（branding / oauth / extraCredentials / gatedMcp / gitSync 等）</summary>
 
 | 配置块 | 默认状态 | 说明 |
 | :--- | :--- | :--- |
@@ -293,11 +282,41 @@ flowchart LR
 
 完整字段参考：[cordis.patch.example.yml](./cordis.patch.example.yml) · [config/access-policy.example.yaml](./config/access-policy.example.yaml)。
 
+</details>
+
+## 🗂 架构与安全边界
+
+```mermaid
+flowchart LR
+    U["员工浏览器 Web"] --> G["DSH Enterprise Hub 控制层"]
+    LA["本地 IDE / CLI Agent"] -->|"Personal Token + Chat API / Skills"| G
+    G -->|"OAuth + 部门树同步"| L["飞书 / Lark 开放平台"]
+    G --> P["YAML 策略引擎<br/>RBAC · 技能包 · 凭据隔离 · MCP 白名单"]
+    P --> S["每用户 Docker 沙箱容器"]
+    S -->|"只读挂载"| R["共享只读知识库 / 代码库"]
+    S -->|"可写挂载 + 配额"| W["用户独立私有工作区"]
+    S -->|"受限本机代理"| C["宿主机 lark-cli / 外部 MCP"]
+```
+
+> [!WARNING]
+> **生产环境安全底线**：务必保持 `oauth.allowMockAuth: false`；未配置 `administratorUsers` 时系统默认无管理员（Fail-Close）；开启 `allowedRootDepartments` 后未命中白名单的一级部门会被直接拒绝登录。
+
+<details>
+<summary>查看完整安全防线明细（传输校验 / 沙箱隔离 / 凭据加密 / 安全重启门禁）</summary>
+
+- **默认 Fail-Close**：未配置 `administratorUsers` 时默认无管理员；生产环境强制关闭 `allowMockAuth`；支持一级部门准入白名单。
+- **传输与写入防线**：HTTP / WebSocket 双向校验登录态与跨站 Origin/CSRF；共享工作区对普通用户严格只读；上传接口强制校验扩展名、累计配额与可执行文件 Magic Header。
+- **沙箱与凭据隔离**：租户容器启用 `CapDrop: ALL`、`no-new-privileges:true` 及 CPU/内存/PID 限额；用户个人凭据采用 AES-256-GCM 加密落盘，按用户隔离注入；普通用户会话仅放行脱敏正文搜索（锁定 `title/prompt/response`、剔除 subagent）、轮次导览、未读红点与快捷键速查，严禁透出内部工具/思考链。
+- **安全重启门禁**：管理员通过页面触发重启前，服务端先校验本地插件产物与 `dsh web --dump-config` 配置树，防止配置异常导致服务无法启动或退回原生页。
+
+</details>
+
 ## 🗺 路线图（Roadmap）
 
-当前 `v0.3` 已完成企业多租户底座、9 个开箱全生命周期内置技能、可视化技能包/工作流热管理台与安全沙箱闭环；后续重点演进方向：
+当前 **`v0.4`** 已完成 DSH `0.4.0-rc.2` 与 `0.3.x` 双版本兼容、9 个开箱全生命周期内置技能、可视化技能包/工作流热管理台、普通用户安全增强（正文搜索/轮次导览/未读提醒/快捷键）与安全沙箱闭环；后续演进方向：
 
 - [x] **技能包与工作流可视化热管理**：管理员后台在线编排技能包、关联 Skills、部门权限矩阵与工作流，免重启热生效且不破坏 GitOps YAML
+- [x] **DSH 0.4 双版本兼容与普通用户安全体验升级**：兼容 0.3/0.4 协议与新插槽，安全放开正文搜索、轮次导览、未读红点与 `Cmd+/` 快捷键
 - [ ] **技能包与工作流部门/个人级共创与审核发布**：支持多级角色提报、审核上架与版本回溯
 - [ ] **带 ACL 权限的代码与非代码知识库**：统一接入代码仓库与企业文档 / Wiki / SOP，按组织架构继承可见权限
 - [ ] **企业三层记忆层**：个人长期记忆 / 部门共享记忆 / 企业制度与历史经验记忆按权限分层沉淀与召回
@@ -324,19 +343,19 @@ flowchart LR
 </details>
 
 <details>
-<summary>技能包（skillPacks）和工作流（workflows）是插件自带的吗？和公司私有 Skill 会冲突吗？</summary>
+<summary>内置的 9 个技能包和公司私有 Skill 会冲突吗？</summary>
 
-**装完插件即开箱内置 9 个脱敏全生命周期技能（无需额外敲下载命令），同时采用「企业私有优先 > 开源内置兜底」双层覆盖机制，零冲突。**
+**装完插件即开箱内置 9 个脱敏全生命周期技能（无需额外下载），同时采用「企业私有优先 > 开源内置兜底」双层覆盖机制，零冲突。**
 
-- **装插件即开箱可用**：插件自带 [`skills/`](./skills/README.md) 目录（涵盖 `dsh-hub-client`、`hub-business-research`、`hub-prd-draft`、`hub-requirement-prereview`、`hub-test-case`、`hub-backend-workflow`、`hub-junit-runner`、`hub-release-check`、`hub-incident-analysis`），配合 [config/example](./config/example) 启动即可直接使用，无需额外下载；仅当**未部署中台想单独试用**，或**想拉一份到本机做二次定制覆盖**时，才可选运行 `npx skills add 0xtangping/dsh-enterprise-hub -g -y`。
-- **双线零冲突**：所有内置技能均以 `hub-*` / `dsh-hub-client` 命名；运行时在 DSH 宿主（原生 `bundled` 低优先级）、Docker 租户沙箱与 `/.well-known/skills` 三处均遵循 **「企业宿主机目录优先，缺失才兜底开源」**。企业既有私有技能完全无需改名；若公司已维护全套独立私有技能、不希望管理员会话里出现内置 `hub-*`，在 `base.yaml` 中设置 `bundledSkills: false` 即可一键关闭。
+- **装插件即开箱可用**：内置 [`skills/`](./skills/README.md) 覆盖 `dsh-hub-client`、`hub-business-research`、`hub-prd-draft`、`hub-requirement-prereview`、`hub-test-case`、`hub-backend-workflow`、`hub-junit-runner`、`hub-release-check`、`hub-incident-analysis`；如需单独安装到本机 Agent，可运行 `npx skills add 0xtangping/dsh-enterprise-hub -g -y`。
+- **双线零冲突**：企业宿主机 `~/.agents/skills/` 中存在同名技能时永远优先使用私有版本；若公司已有全套私有技能，在 `base.yaml` 中设置 `bundledSkills: false` 即可一键关闭开源内置兜底。
 
 </details>
 
 <details>
-<summary>不同部门的员工看到的模型、技能包和回复风格怎么隔离？</summary>
+<summary>不同部门看到的模型、技能包和回复风格怎么隔离？</summary>
 
-全部通过 `access-policy.yaml` 单一事实源控制：支持配置一级部门准入白名单（Fail-Close，未命中直接拒绝登录）、按部门指定可用模型列表与专属角色提示词，并可在技能包维度叠加个人凭据门禁与白名单门禁。
+全部通过 `access-policy.yaml` 单一事实源控制：支持一级部门准入白名单、按部门指定可用模型与专属角色提示词（研发看代码细节，业务看通俗业务语言），并可在技能包维度叠加个人凭据门禁与白名单门禁。
 
 </details>
 
@@ -348,16 +367,9 @@ flowchart LR
 </details>
 
 <details>
-<summary>租户 Docker 沙箱里需要安装公司内部 CLI 或 Python 工具怎么办？</summary>
-
-建议采用二层镜像扩展（`FROM dsh-tenant-base:latest`），把内部 wheel / CLI 装入自定义镜像并在配置中指定镜像名，无需修改插件源码，后续升级插件零冲突。
-
-</details>
-
-<details>
 <summary>为什么 <code>dsh plugin add</code> 装不到刚发布的 npm 最新版本？</summary>
 
-DSH 内置的 pnpm 默认会跳过发布不足 24 小时的最新包版本；如需立刻安装刚发布的版本，请在命令中显式指定版本号，例如：`dsh plugin --profile web add dsh-enterprise-hub@0.3.0`。
+DSH 内置的 pnpm 默认会跳过发布不足 24 小时的最新包版本；如需立刻安装刚发布的版本，请在命令中显式指定版本号，例如：`dsh plugin --profile web add dsh-enterprise-hub@0.4.1`。
 
 </details>
 
@@ -400,6 +412,6 @@ npm run build
 npm test
 ```
 
-## License
+## 📄 License
 
 [MIT](./LICENSE)
