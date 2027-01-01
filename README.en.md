@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="#why-an-enterprise-ai-hub">Why Enterprise Hub</a> ·
+  <a href="#-why-dsh-enterprise-hub">Why DSH Enterprise Hub</a> ·
   <a href="#-core-highlight-end-to-end-requirement-lifecycle-alignment-via-one-hub">Core Highlights</a> ·
   <a href="#-what-each-role-gets">By Role</a> ·
   <a href="#-quick-start">Quick Start</a> ·
@@ -31,7 +31,7 @@
   <img src="assets/demo.png" alt="DSH Enterprise Hub — Multi-Tenant Enterprise AI Hub & Requirement-Lifecycle Skill Packs" width="100%">
 </p>
 
-## Why an "Enterprise AI Hub"
+## 💡 Why "DSH Enterprise Hub"
 
 Out-of-the-box DSH is built for individual developers (no organization sign-in, shared host directories and global API keys). In real enterprise AI adoption, the hardest bottleneck is rarely model access itself — it is **multi-layer misalignment across the organization**:
 
@@ -49,7 +49,6 @@ That is why **`dsh-enterprise-hub`** is designed as an **Enterprise AI Hub** rat
 - **Web Hub · Requirement-Lifecycle Skill Packs (`skillPacks`)**: Centrally define and curate stage packs in `access-policy.yaml` (**Business Research → PRD Draft → PRD Pre-Review → Test Case → Release Check → Incident Analysis → Data Analytics → Smart BI**) with visual zero-restart hot editing. Each pack binds curated instructions, underlying Skills, credential gates, whitelist checks, and shared-repo sync rules — automatically synchronized between frontend UI and backend enforcement.
 - **Local Agents · Workflow Onboarding & Skill Distribution (`workflows` + `/.well-known/skills`)**: Admins declare standardized team engineering/review/delivery workflows in `extensions.yaml`. Users open **Personal Settings → Workflows**, enter their local paths, and copy a ready-to-run setup prompt for local agents (Codex / Claude Code / DSH). Combined with personal API Tokens (**Tokens** tab) and `POST /api/v1/chat`, local agents query the hub under the employee's real department permissions.
 - **Shared Context Foundation · Role-Aware Alignment**: Combine global security guardrails, a single shared knowledge/code foundation, and department-level prompts (technical implementation details for engineering vs. plain business language for non-technical teams) so every department collaborates on the same source of truth.
-- **`v0.4` Dual Compatibility & Safe UX Upgrades**: Dual-compatible with DSH `0.4.0-rc.2` and `0.3.x`, safely enabling tenant-isolated conversation body search, turn outline navigation, unread status badges, and `Cmd+/` shortcuts for ordinary users.
 
 ## 👥 What Each Role Gets
 
