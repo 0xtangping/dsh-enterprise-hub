@@ -44,11 +44,11 @@ That is why **`dsh-enterprise-hub`** is designed as an **Enterprise AI Hub** rat
 
 ## 🎯 Core Highlight: End-to-End Requirement-Lifecycle Alignment via One Hub
 
-`dsh-enterprise-hub` converges scattered individual AI usage into governed organizational capabilities through **Web Hub Skill Packs + Local Workflow Distribution + Department Policies**:
+`dsh-enterprise-hub` brings your team's **shared context, standard workflows, and permission boundaries** into one hub — connecting the web workspace with everyone's local AI tools:
 
-- **Web Hub · Requirement-Lifecycle Skill Packs (`skillPacks`)**: Centrally define and curate stage packs in `access-policy.yaml` (**Business Research → PRD Draft → PRD Pre-Review → Test Case → Release Check → Incident Analysis → Data Analytics → Smart BI**) with visual zero-restart hot editing. Each pack binds curated instructions, underlying Skills, credential gates, whitelist checks, and shared-repo sync rules — automatically synchronized between frontend UI and backend enforcement.
-- **Local Agents · Workflow Onboarding & Skill Distribution (`workflows` + `/.well-known/skills`)**: Admins declare standardized team engineering/review/delivery workflows in `extensions.yaml`. Users open **Personal Settings → Workflows**, enter their local paths, and copy a ready-to-run setup prompt for local agents (Codex / Claude Code / DSH). Combined with personal API Tokens (**Tokens** tab) and `POST /api/v1/chat`, local agents query the hub under the employee's real department permissions.
-- **Shared Context Foundation · Role-Aware Alignment**: Combine global security guardrails, a single shared knowledge/code foundation, and department-level prompts (technical implementation details for engineering vs. plain business language for non-technical teams) so every department collaborates on the same source of truth.
+- **One-Click Web Skill Packs Across the Full Lifecycle**: Ship built-in, visually editable skill packs covering **Business Research → PRD Draft → PRD Pre-Review → Test Case → Release Check → Incident Analysis** (and easily extend to analytics or BI). Admins can update packs live with zero restarts, so anyone on the team gets consistent, high-quality output without memorizing prompts.
+- **Seamless Local Agent Sync**: Developers keep using their favorite local agents (Codex / Claude Code / DSH). With one copied setup prompt and personal token from Settings, local agents sync the team's latest skills and query the hub under the employee's real department permissions — closing the loop between cloud and local work.
+- **One Source of Truth, Tailored to Every Role**: Every department works from the same read-only knowledge and codebase, while replies adapt automatically by role — technical details and traces for engineering, plain business language for product and ops — with built-in guardrails preventing credential or secret leaks.
 
 ## 👥 What Each Role Gets
 
