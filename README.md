@@ -265,7 +265,7 @@ server {
 | :--- | :--- | :--- |
 | `branding` | 默认通用文案 | 站点名称 `appName`、侧边栏/登录页 `logoSvg`、`supportContact`、`emailPlaceholder` 与定制帮助弹窗 `help` |
 | `oauth` | `platform: lark`, `allowMockAuth: false` | 切换飞书/Lark 端点或私有化地址，支持本机开发 `mockUsers` |
-| `primaryCredential` | `enabled: true`, `required: true`, `ref: LLM_API_KEY` | 主模型 API Key 环境变量名、首次登录门禁与错误提示 |
+| `primaryCredential` | `enabled: true`, `required: true`, `ref: LLM_API_KEY` | 主模型个人 API Key 隔离与登录门禁（直连 DeepSeek 官方改 `ref: DEEPSEEK_API_KEY`；接中转站填对应 `apiKeyEnv`；共享宿主全局 Key 设 `required: false`） |
 | `extraCredentials` | `[]` | 扩展个人凭据列表；支持 `configFile` 模板写入与 `verify` 在线鉴权探针 |
 | `providerDirectory` | 空（不干预） | `pinnedProviders`、`hiddenProviders`、`dynamicCatalog`（按用户 Key 过滤模型、排序与推荐角标） |
 | `billingQuota` | `enabled: false` | 左下角额度状态展示，兼容 NewAPI / OneAPI `/v1/dashboard/billing/*` |
@@ -340,6 +340,19 @@ flowchart LR
 </details>
 
 <details>
+<summary>怎么做模型接入？支持 DeepSeek 官方 Key 和自建中转站吗？</summary>
+
+**都支持，且均支持按员工独立绑定个人 API Key（AES-256-GCM 加密隔离、互不串号），也支持全员共享宿主机统一 Key**，按团队现状三选一配置即可：
+
+1. **直连 DeepSeek 官方 API Key**：在 `base.yaml` 中将 `primaryCredential.ref` 设为 `DEEPSEEK_API_KEY`（与 DSH 内置 `deepseek-official` 路由一致），并删除或关闭 `models.yaml` 中指向中转站的 `dynamicCatalog` / `billingQuota`；
+2. **接入企业自建中转站（NewAPI / One-API / LiteLLM 等）**：将 `primaryCredential.ref` 设为与 `llm-pi-ai` 路由的 `apiKeyEnv` 一致的变量名（默认 `LLM_API_KEY`），可按需配合 `models.yaml` 实现按个人 Key 自动过滤可用模型与左下角额度展示；
+3. **团队共享宿主机统一 Key**：将 `primaryCredential.required` 设为 `false`，全员登录后免填 Key，直接复用宿主机已配置的模型。
+
+> 注意：DSH 自带的 **DeepSeek 账号扫码登录**（非 API Key）属于宿主机全局单账号态，不支持按人隔离，企业多租户部署请使用 API Key 路由。
+
+</details>
+
+<details>
 <summary>内置的 9 个技能包和公司私有 Skill 会冲突吗？</summary>
 
 **装完插件即开箱内置 9 个脱敏全生命周期技能（无需额外下载），同时采用「企业私有优先 > 开源内置兜底」双层覆盖机制，零冲突。**
@@ -373,7 +386,7 @@ DSH 内置的 pnpm 默认会跳过发布不足 24 小时的最新包版本；如
 <details>
 <summary>本机开发不想配飞书应用，如何快速调试？</summary>
 
-- **单人快速体验**：零配置初装且未配 OAuth 时，直接打开 `http://127.0.0.1:3080` 点击「立即以本机体验管理员进入」即可；
+- **单人快速体验**：零配置初装且未配 OAuth 时，直接打开 `http://127.0.0.1:3080` 点击「立即体验」即可；
 - **多角色调试（管理员 / 普通员工 / 不同部门）**：仅在**本机回环地址（127.0.0.1 / localhost）**测试时，可在配置中临时开启 `oauth.allowMockAuth: true` 并配置 `oauth.mockUsers`，访问 `/api/auth/lark/login?mock=<user>` 切换模拟身份。**生产环境务必保持 `allowMockAuth: false`。**
 
 </details>

@@ -263,6 +263,19 @@ Make sure the app's **Contacts visibility scope** covers target departments and 
 </details>
 
 <details>
+<summary>How do I connect LLM providers? Are DeepSeek official API keys and self-hosted gateways supported?</summary>
+
+**Yes — both are supported, with per-user API key isolation (AES-256-GCM encrypted at rest, injected per request) as well as shared host-key mode.** Pick whichever fits your team:
+
+1. **Direct DeepSeek official API key (per user)**: Set `primaryCredential.ref: DEEPSEEK_API_KEY` in `base.yaml` (matching DSH's built-in `deepseek-official` route) and remove or disable gateway-specific `dynamicCatalog` / `billingQuota` entries in `models.yaml`.
+2. **Enterprise LLM gateway (NewAPI / One-API / LiteLLM, per user)**: Set `primaryCredential.ref` to match your `llm-pi-ai` provider's `apiKeyEnv` (default `LLM_API_KEY`), and optionally configure `models.yaml` for per-key model filtering and quota display.
+3. **Shared host API key (team-wide)**: Set `primaryCredential.required: false` so employees skip key binding after login and share the host's configured providers directly.
+
+> Note: DSH's **DeepSeek account sign-in** (`@deepseek-ai/dsh-llm-deepseek-account`, non-API-key) is a single host-wide session and cannot be isolated per user. Use an API-key route for multi-tenant deployments.
+
+</details>
+
+<details>
 <summary>Do bundled skills conflict with our private company skills?</summary>
 
 No. Host skills in `~/.agents/skills/` always take precedence over bundled `hub-*` skills across Web, Docker sandboxes, and `/.well-known/skills`. Set `bundledSkills: false` in `base.yaml` to disable bundled fallbacks completely.
